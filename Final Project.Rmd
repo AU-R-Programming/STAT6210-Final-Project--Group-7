@@ -1,0 +1,38 @@
+---
+title: "STAT 6210 Final project"
+author: "Group7"
+date: "2026-11-29"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## SPIDER Algorithm — Short Summary
+
+SPIDER is a model selection algorithm that finds a collection of good statistical models without checking all possible combinations of predictors.
+How does SPIDER work?
+1. Validate inputs: Check that all inputs are correct.
+2. Fit singleton models: Build a separate model for each predictor and calculate its AIC.
+3. Screen predictors: Keep the best predictors using the \(q\)-quantile.
+4. Grow models: Add one new screened predictor to each retained model.
+5. Remove duplicates: Sort predictors and remove repeated models.
+6. Sample candidates: If there are more than \(m\) candidates, randomly select \(m\) distinct models.
+7. Evaluate models: Fit the candidate models and calculate their AIC.
+8. Retain good models: Keep models with AIC values less than or equal to the \(q\)-quantile.
+9. Repeat: Continue until the maximum model dimension is reached or no valid models remain.
+
+```{r cars}
+summary(cars)
+```
+
+## Including Plots
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+plot(pressure)
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
