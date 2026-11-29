@@ -38,7 +38,13 @@ spider <- function(
   seed = 123,
   quantile_type = 1
 ) {
-  # your implementation
+  # stage1 :
+  if (!is.numeric(y) || length(y) != 1) {
+  stop("y must be a numeric vector.")
+  }
+  if (!is.matrix(x)){
+    stop("x must be a matrix")
+  }
 }
 ```
 
