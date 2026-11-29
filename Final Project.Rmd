@@ -26,8 +26,20 @@ SPIDER is a model selection algorithm that finds a collection of good statistica
 8. Retain good models: Keep models with AIC values less than or equal to the \(q\)-quantile.
 9. Repeat: Continue until the maximum model dimension is reached or no valid models remain.
 
-```{r cars}
-summary(cars)
+```{r spider}
+spider <- function(
+  y,#vector
+  X,#matrix
+  p_max,#max num of predictors
+  q,# quantile to select best models
+  m = NULL,# max num of candidate models
+  family = "gaussian",
+  eval_func = AIC,
+  seed = 123,
+  quantile_type = 1
+) {
+  # your implementation
+}
 ```
 
 ## Including Plots
