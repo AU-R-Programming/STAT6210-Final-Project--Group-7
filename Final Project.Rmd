@@ -9,10 +9,13 @@ output: html_document
 knitr::opts_chunk$set(echo = TRUE)
 ```
 
+
 ## SPIDER Algorithm — Short Summary
 
 SPIDER is a model selection algorithm that finds a collection of good statistical models without checking all possible combinations of predictors.
-How does SPIDER work?
+
+**How does SPIDER work?**
+
 1. Validate inputs: Check that all inputs are correct.
 2. Fit singleton models: Build a separate model for each predictor and calculate its AIC.
 3. Screen predictors: Keep the best predictors using the \(q\)-quantile.
