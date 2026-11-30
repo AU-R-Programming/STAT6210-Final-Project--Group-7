@@ -306,16 +306,26 @@ if (p_max >= 2) {
     if (nrow(candidates) == 0) {
       break
     }
+    
+  # Stage 5 (requirement 7 from assignment)----
+  # sample at most m distinct candidates when the available set is larger than m
+  
+  if (!is.null(m) && nrow(candidates) > m) {
+    
+    candidates <- candidates[sample(nrow(candidates), m), , drop = FALSE]
+    }
 
     # Store candidate models
     group[[d]] <- candidates
-
+    
     # Temporary stop for testing dimension 2
     break
   }
 }
-   
-   # Temporary return object for testing
+
+
+  
+     # Temporary return object for testing
 
   return(list(
     group = group,
