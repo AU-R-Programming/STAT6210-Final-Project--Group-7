@@ -170,7 +170,7 @@ if (!is.character(family) ||
     stop("quantile_type must be an integer between 1 and 9.")
   }
     # Stage 2: Initialize storage objects
-
+set.seed(seed)
   p <- ncol(X)
 
   group <- vector("list", p_max)
