@@ -201,7 +201,7 @@ if (!is.character(family) ||
 
 
 2. Fit singleton models: Build a separate model for each predictor and calculate its AIC.
-```{r separate model}
+```{r }
 spider <- function(
   y, #vector
   X,#matrix
