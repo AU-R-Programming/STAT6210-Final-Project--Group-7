@@ -247,11 +247,69 @@ if (!is.character(family) ||
   }
 
   id_screening <- group[[1]][selected_group[[1]], 1]
+  # Stage 4: Grow candidate models
+
+if (p_max >= 2) {
+
+  for (d in 2:p_max) {
+
+    # Extract retained parent models
+    parents <- group[[d - 1]][
+      selected_group[[d - 1]], ,
+      drop = FALSE
+    ]
+
+    # Stop if no parent models exist
+    if (nrow(parents) == 0) {
+      break
+    }
+
+    # Initialize an empty candidate matrix
+    candidates <- matrix(
+      integer(0),
+      nrow = 0,
+      ncol = d
+    )
+
+    # Loop over parent models
+    for (i in seq_len(nrow(parents))) {
+
+      parent <- parents[i, ]
+
+      # Find predictors not already in the parent
+      available <- setdiff(id_screening, parent)
+
+      # Add each available predictor
+      for (j in available) {
+
+        new_model <- sort(c(parent, j))
+
+        candidates <- rbind(candidates, new_model)
+
+      }
+    }
+
+    # Remove duplicate models
+    candidates <- unique(candidates)
+
+    # Stop if no candidates exist
+    if (nrow(candidates) == 0) {
+      break
+    }
+
+    # Store candidate models
+    group[[d]] <- candidates
+
+    # Temporary stop for testing dimension 2
+    break
+  }
+}
    
    # Temporary return object for testing
 
   return(list(
-    group = group[1],
+    group = group,
+    set.seed(seed),
     criteria = criteria[1],
     selected_group = selected_group[1],
     id_screening = id_screening,
