@@ -172,10 +172,31 @@ if (!is.character(family) ||
   
   # befor the submiting the file write all # as a summary of the code 
   
+         # Validate family
+
+#family <- tryCatch({
+
   
+#if (is.character(family)) {
+ #   family <- get(family, mode = "function")
+  #}
+
+  #if (is.function(family)) {
+   # family <- family()
+  #}
+
+  #if (!inherits(family, "family")) {
+   # stop("Invalid family object.")
+  #}
+
+#  family
+#}, error = function(e) {
+ # stop("family must be a valid GLM family.")
+#})
   
   
 }
+
 ```
 
 
