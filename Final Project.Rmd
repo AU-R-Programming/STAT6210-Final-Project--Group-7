@@ -169,6 +169,95 @@ if (!is.character(family) ||
 
     stop("quantile_type must be an integer between 1 and 9.")
   }
+    # Stage 2: Initialize storage objects
+
+  p <- ncol(X)
+
+  group <- vector("list", p_max)
+  criteria <- vector("list", p_max)
+  selected_group <- vector("list", p_max)
+
+  thresholds <- rep(NA_real_, p_max)
+
+  model_warnings <- character(0)
+   
+   # Helper function to evaluate candidate models
+
+  evaluate_model <- function(indices) {
+
+    tryCatch({
+
+      predictors <- X[, indices, drop = FALSE]
+
+      model <- glm(y ~ predictors, family = family)
+
+      score <- eval_func(model)
+
+      if (!model$converged ||
+          !is.numeric(score) ||
+          length(score) != 1 ||
+          !is.finite(score)) {
+
+        stop("Invalid model or criterion value")
+      }
+
+      return(score)
+
+    }, error = function(e) {
+
+      model_warnings <<- c(
+        model_warnings,
+        conditionMessage(e)
+      )
+
+      return(Inf)
+    })
+  }
+    # Evaluate all singleton models
+
+  group[[1]] <- matrix(seq_len(p), ncol = 1)
+
+  criteria[[1]] <- rep(NA_real_, p)
+
+  for (j in seq_len(p)) {
+
+    criteria[[1]][j] <- evaluate_model(j)
+
+  }
+    # Stage 3: Quantile-based predictor screening
+
+  valid <- is.finite(criteria[[1]])
+
+  if (any(valid)) {
+
+    thresholds[1] <- quantile(
+      criteria[[1]][valid],
+      probs = q,
+      type = quantile_type
+    )
+
+    selected_group[[1]] <- which(
+      valid & criteria[[1]] <= thresholds[1]
+    )
+
+  } else {
+
+    selected_group[[1]] <- integer(0)
+
+  }
+
+  id_screening <- group[[1]][selected_group[[1]], 1]
+   
+   # Temporary return object for testing
+
+  return(list(
+    group = group[1],
+    criteria = criteria[1],
+    selected_group = selected_group[1],
+    id_screening = id_screening,
+    thresholds = thresholds[1],
+    warnings = model_warnings
+  ))
   
   # befor the submiting the file write all # as a summary of the code 
   
@@ -201,7 +290,28 @@ if (!is.character(family) ||
 
 
 2. Fit singleton models: Build a separate model for each predictor and calculate its AIC.
+<<<<<<< HEAD
 
+=======
+```{r test-singleton}
+set.seed(123)
+
+X_test <- matrix(rnorm(500), nrow = 100)
+
+y_test <- 3 * X_test[, 1] +
+          2 * X_test[, 3] +
+          rnorm(100)
+
+result <- spider(
+  y = y_test,
+  X = X_test,
+  p_max = 3,
+  q = 0.6
+)
+
+result
+```
+>>>>>>> 28a12e66c3e35a54bd1c4ada4ca24881f05c670a
 
 3. Screen predictors: Keep the best predictors using the \(q\)-quantile.
 4. Grow models: Add one new screened predictor to each retained model.
