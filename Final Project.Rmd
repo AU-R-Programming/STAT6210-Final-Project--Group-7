@@ -2,7 +2,15 @@
 title: "STAT 6210 Final project"
 author: "Group7"
 date: "2026-11-29"
-output: html_document
+output:
+  html_document:
+    toc: true
+    toc_float:
+      collapsed: true
+    toc_depth: 3
+    code_folding: hide
+editor_options:
+  chunk_output_type: console
 ---
 
 ```{r setup, include=FALSE}
@@ -10,13 +18,14 @@ knitr::opts_chunk$set(echo = TRUE)
 ```
 
 
-## SPIDER Algorithm — Short Summary
+## **SPIDER Algorithm — Short Summary**
 
 SPIDER is a model selection algorithm that finds a collection of good statistical models without checking all possible combinations of predictors.
 
-**How does SPIDER work?**
+## **How does SPIDER work?**
 
-1. Validate inputs: Check that all inputs are correct.
+### 1. Validate Inputs
+Check that all inputs are correct.
 
 
 ```{r spider}
@@ -31,7 +40,7 @@ spider <- function(
   seed = 123,
   quantile_type = 1
 ) {
-  # stage1 y & x :is.finite will return false if they are NA or NAN or infinite
+  # Stage 1: y & x :is.finite will return false if they are NA or NAN or infinite-----
   
   #Validate inputs : Y
   
@@ -100,7 +109,8 @@ spider <- function(
   }
   }
   
-   #Validate inputs : family       these are not all the families in R but families that we can at least have AIC for them
+   #Validate inputs : family       
+  #these are not all the families in R but families that we can at least have AIC for them
   
   valid_families <- c(
   "gaussian",
@@ -169,7 +179,7 @@ if (!is.character(family) ||
 
     stop("quantile_type must be an integer between 1 and 9.")
   }
-    # Stage 2: Initialize storage objects
+  # Stage 2: Initialize storage objects-----------
 set.seed(seed)
   p <- ncol(X)
 
@@ -224,7 +234,7 @@ set.seed(seed)
     criteria[[1]][j] <- evaluate_model(j)
 
   }
-    # Stage 3: Quantile-based predictor screening
+  # Stage 3: Quantile-based predictor screening------
 
   valid <- is.finite(criteria[[1]])
 
@@ -247,7 +257,7 @@ set.seed(seed)
   }
 
   id_screening <- group[[1]][selected_group[[1]], 1]
-  # Stage 4: Grow candidate models
+  # Stage 4: Grow candidate models-------
 
 if (p_max >= 2) {
 
@@ -347,7 +357,8 @@ if (p_max >= 2) {
 ```
 
 
-2. Fit singleton models: Build a separate model for each predictor and calculate its AIC.
+### 2. Fit Singleton Models 
+Build a separate model for each predictor and calculate its AIC.
 <<<<<<< HEAD
 
 =======
@@ -371,14 +382,28 @@ result
 ```
 >>>>>>> 28a12e66c3e35a54bd1c4ada4ca24881f05c670a
 
-3. Screen predictors: Keep the best predictors using the \(q\)-quantile.
-4. Grow models: Add one new screened predictor to each retained model.
-5. Remove duplicates: Sort predictors and remove repeated models.
-6. Sample candidates: If there are more than \(m\) candidates, randomly select \(m\) distinct models.
-7. Evaluate models: Fit the candidate models and calculate their AIC.
-8. Retain good models: Keep models with AIC values less than or equal to the \(q\)-quantile.
-9. Repeat: Continue until the maximum model dimension is reached or no valid models remain.
-## Including Plots
+### 3. Screen Predictors
+Keep the best predictors using the \(q\)-quantile.
+
+### 4. Grow models 
+Add one new screened predictor to each retained model.
+
+### 5. Remove Duplicates
+Sort predictors and remove repeated models.
+
+### 6. Sample Candidates
+If there are more than \(m\) candidates, randomly select \(m\) distinct models.
+
+### 7. Evaluate Models
+Fit the candidate models and calculate their AIC.
+
+### 8. Retain Good Models
+Keep models with AIC values less than or equal to the \(q\)-quantile.
+
+### 9. Repeat
+Continue until the maximum model dimension is reached or no valid models remain.
+
+## **Including Plots**
 
 You can also embed plots, for example:
 
