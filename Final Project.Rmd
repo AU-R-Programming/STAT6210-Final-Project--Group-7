@@ -199,7 +199,13 @@ set.seed(seed)
 
       predictors <- X[, indices, drop = FALSE]
 
-      model <- glm(y ~ predictors, family = family)
+      model <- withCallingHandlers(
+         glm(y ~ predictors, family = family),
+         warning = function(w) {
+        model_warnings <<- c(model_warnings, conditionMessage(w))
+        invokeRestart("muffleWarning")
+          }
+        )
 
       score <- eval_func(model)
 
@@ -315,11 +321,27 @@ if (p_max >= 2) {
     candidates <- candidates[sample(nrow(candidates), m), , drop = FALSE]
     }
 
-    # Store candidate models
+       # Store candidate models
     group[[d]] <- candidates
-    
-    # Temporary stop for testing dimension 2
-    break
+
+    # Stage 6: Evaluate candidate models
+    criteria[[d]] <- apply(candidates, 1, evaluate_model)
+
+    # Stage 7: Retain good models
+    valid <- is.finite(criteria[[d]])
+    if (!any(valid)) {
+      break
+    }
+
+    thresholds[d] <- quantile(
+      criteria[[d]][valid],
+      probs = q,
+      type = quantile_type
+    )
+
+    selected_group[[d]] <- which(
+      valid & criteria[[d]] <= thresholds[d]
+    )
   }
 }
 
@@ -329,7 +351,7 @@ if (p_max >= 2) {
 
   return(list(
     group = group,
-    set.seed(seed),
+    seed=seed,
     criteria = criteria[1],
     selected_group = selected_group[1],
     id_screening = id_screening,
