@@ -313,7 +313,8 @@ if (p_max >= 2) {
       break
     }
     
-  # Stage 5 (requirement 7 from assignment)----
+  # Stage 5: requirement 7 from assignment--------
+    
   # sample at most m distinct candidates when the available set is larger than m
   
   if (!is.null(m) && nrow(candidates) > m) {
@@ -324,10 +325,10 @@ if (p_max >= 2) {
        # Store candidate models
     group[[d]] <- candidates
 
-    # Stage 6: Evaluate candidate models
+  # Stage 6: Evaluate candidate models-------
     criteria[[d]] <- apply(candidates, 1, evaluate_model)
 
-    # Stage 7: Retain good models
+  # Stage 7: Retain good models-------
     valid <- is.finite(criteria[[d]])
     if (!any(valid)) {
       break
@@ -389,8 +390,7 @@ if (p_max >= 2) {
 ```
 
 
-### 2. Fit Singleton Models 
-Build a separate model for each predictor and calculate its AIC.
+
 <<<<<<< HEAD
 
 =======
@@ -414,6 +414,9 @@ result
 ```
 >>>>>>> 28a12e66c3e35a54bd1c4ada4ca24881f05c670a
 
+### 2. Fit Singleton Models 
+Build a separate model for each predictor and calculate its AIC.
+
 ### 3. Screen Predictors
 Keep the best predictors using the \(q\)-quantile.
 
@@ -435,12 +438,4 @@ Keep models with AIC values less than or equal to the \(q\)-quantile.
 ### 9. Repeat
 Continue until the maximum model dimension is reached or no valid models remain.
 
-## **Including Plots**
 
-You can also embed plots, for example:
-
-```{r pressure, echo=FALSE}
-plot(pressure)
-```
-
-Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
