@@ -186,10 +186,10 @@ set.seed(seed)
   group <- vector("list", p_max)
   criteria <- vector("list", p_max)
   selected_group <- vector("list", p_max)
-
   thresholds <- rep(NA_real_, p_max)
-
   model_warnings <- character(0)
+  stop_reason <- "reached p_max"
+  last_dim <- 1
    
    # Helper function to evaluate candidate models
 
@@ -259,13 +259,18 @@ set.seed(seed)
   } else {
 
     selected_group[[1]] <- integer(0)
+    last_dim <- 0
+    stop_reason <- "no valid models"
 
   }
 
   id_screening <- group[[1]][selected_group[[1]], 1]
-  # Stage 4: Grow candidate models-------
+  
 
-if (p_max >= 2) {
+  # Stage 4: Grow candidate models-------
+  
+
+if (p_max >= 2 && length(id_screening) > 0) {
 
   for (d in 2:p_max) {
 
@@ -277,6 +282,7 @@ if (p_max >= 2) {
 
     # Stop if no parent models exist
     if (nrow(parents) == 0) {
+      stop_reason <- "no parents"
       break
     }
 
@@ -301,15 +307,17 @@ if (p_max >= 2) {
         new_model <- sort(c(parent, j))
 
         candidates <- rbind(candidates, new_model)
-
-      }
+        
+       }
     }
 
     # Remove duplicate models
     candidates <- unique(candidates)
+    rownames(candidates) <- NULL
 
     # Stop if no candidates exist
     if (nrow(candidates) == 0) {
+      stop_reason <- "no candidates"
       break
     }
     
@@ -322,7 +330,7 @@ if (p_max >= 2) {
     candidates <- candidates[sample(nrow(candidates), m), , drop = FALSE]
     }
 
-       # Store candidate models
+  # Store candidate models
     group[[d]] <- candidates
 
   # Stage 6: Evaluate candidate models-------
@@ -331,6 +339,7 @@ if (p_max >= 2) {
   # Stage 7: Retain good models-------
     valid <- is.finite(criteria[[d]])
     if (!any(valid)) {
+      stop_reason <- "no valid candidates"
       break
     }
 
@@ -342,23 +351,34 @@ if (p_max >= 2) {
 
     selected_group[[d]] <- which(
       valid & criteria[[d]] <= thresholds[d]
-    )
+      )
+    last_dim <- d
   }
 }
 
 
-  
-     # Temporary return object for testing
+     # Return object
 
-  return(list(
+  out <- list(
     group = group,
-    seed=seed,
-    criteria = criteria[1],
-    selected_group = selected_group[1],
+    seed = seed,
+    criteria = criteria,
+    selected_group = selected_group,
     id_screening = id_screening,
-    thresholds = thresholds[1],
-    warnings = model_warnings
-  ))
+    thresholds = thresholds,
+    warnings = model_warnings,
+    stop_reason = stop_reason,
+    last_dim = last_dim,
+    q = q,
+    m = m,
+    p_max = p_max,
+    family = family,
+    quantile_type = quantile_type,
+    predictor_names = colnames(X)
+    )
+  
+  class(out) <- "spider"
+  return(out)
   
   # befor the submiting the file write all # as a summary of the code 
   
@@ -414,28 +434,212 @@ result
 ```
 >>>>>>> 28a12e66c3e35a54bd1c4ada4ca24881f05c670a
 
-### 2. Fit Singleton Models 
-Build a separate model for each predictor and calculate its AIC.
+```{r summary}
 
-### 3. Screen Predictors
-Keep the best predictors using the \(q\)-quantile.
+summary.spider <- function(object, ...) {
+  p <- length(object$criteria[[1]])
+  
+  if (!is.null(object$predictor_names) && !anyNA(object$predictor_names) && 
+      all(nzchar(object$predictor_names))) {
+    nm <- object$predictor_names
+  } else {
+    nm <- paste0("X", seq_len(p))
+  }
+  
+  # per-dimension table
+  n_dim <- object$last_dim
 
-### 4. Grow models 
-Add one new screened predictor to each retained model.
+  # Pre-allocate one vector per column
+  dim_vec      <- seq_len(n_dim)
+  n_candidates <- integer(n_dim)
+  n_retained   <- integer(n_dim)
+  threshold    <- numeric(n_dim)
+  best_model   <- character(n_dim)
+  best_score   <- numeric(n_dim)
 
-### 5. Remove Duplicates
-Sort predictors and remove repeated models.
+  for (d in seq_len(n_dim)) {
+    models <- object$group[[d]]      # matrix: one row per model
+    scores <- object$criteria[[d]]   # one score per row
 
-### 6. Sample Candidates
-If there are more than \(m\) candidates, randomly select \(m\) distinct models.
+    n_candidates[d] <- nrow(models)
+    n_retained[d]   <- length(object$selected_group[[d]])
+    threshold[d]    <- object$thresholds[d]
 
-### 7. Evaluate Models
-Fit the candidate models and calculate their AIC.
+    k <- which.min(scores)           # row of the best model
+    best_model[d] <- paste(nm[models[k, ]], collapse = " + ")
+    best_score[d] <- scores[k]
+  }
 
-### 8. Retain Good Models
-Keep models with AIC values less than or equal to the \(q\)-quantile.
+  dim_table <- data.frame(
+    dim          = dim_vec,
+    n_candidates = n_candidates,
+    n_retained   = n_retained,
+    threshold    = threshold,
+    best_model   = best_model,
+    best_score   = best_score
+  )
+  
+  if (nrow(dim_table) > 0) {
+    r <- which.min(dim_table$best_score)
+    best_overall <- dim_table$best_model[r]
+    best_overall_score <- dim_table$best_score[r]
+    best_overall_dim <- dim_table$dim[r]
+  } else {
+    best_overall <- NA_character_
+    best_overall_score <- NA_real_
+    best_overall_dim <- NA_integer_
+  }
+  
+  out <- list(
+    #results
+    table = dim_table,
+    best_model = best_overall,
+    best_score = best_overall_score,
+    best_dim = best_overall_dim,
+    #search outcome
+    stop_reason = object$stop_reason,
+    last_dim = object$last_dim,
+    #screening pool
+    screened = nm[object$id_screening],
+    n_predictors = p,
+    #settings
+    q = object$q,
+    m = object$m,
+    p_max = object$p_max,
+    family = object$family,
+    quantile_type = object$quantile_type,
+    seed = object$seed,
+    #logged messages
+    n_warnings = length(object$warnings)
+  )
+  
+  class(out) <- "summary.spider"
+  return(out)
+  
+  #need to add overall best model
+  #need to create return object and set class to summary.spider
+  #add return
+  
+}
 
-### 9. Repeat
-Continue until the maximum model dimension is reached or no valid models remain.
+```
 
+```{r print summary}
+
+print.summary.spider <- function(x, ...) {
+
+  cat("SPIDER model search summary\n")
+  cat("---------------------------\n\n")
+
+  # Settings
+  cat("Settings:\n")
+  cat("  family:        ", x$family, "\n")
+  cat("  q:             ", x$q, "\n")
+  cat("  m (cap):       ", if (is.null(x$m)) "none" else x$m, "\n")
+  cat("  p_max:         ", x$p_max, "\n")
+  cat("  quantile type: ", x$quantile_type, "\n")
+  cat("  seed:          ", x$seed, "\n\n")
+
+  # Screening pool
+  cat("Screening:\n")
+  cat("  ", length(x$screened), " of ", x$n_predictors,
+      " predictors passed screening\n", sep = "")
+  if (length(x$screened) > 0) {
+    cat("  pool:", paste(x$screened, collapse = ", "), "\n")
+  }
+  cat("\n")
+
+  # Search outcome
+  cat("Search outcome:\n")
+  cat("  stop reason:   ", x$stop_reason, "\n")
+  cat("  last dimension:", x$last_dim, "\n\n")
+
+  # Results
+  if (nrow(x$table) > 0) {
+    cat("Results by dimension:\n")
+    print(x$table, row.names = FALSE, digits = 6)
+
+    cat("\nOverall best model (dimension ", x$best_dim, "):\n", sep = "")
+    cat("  ", x$best_model, "\n", sep = "")
+    cat("  score: ", format(x$best_score, digits = 6), "\n", sep = "")
+  } else {
+    cat("No valid models were found.\n")
+  }
+
+  # Logged messages
+  if (x$n_warnings > 0) {
+    cat("\n", x$n_warnings,
+        " warning/error message(s) logged; see $warnings in the spider object.\n",
+        sep = "")
+  }
+
+  invisible(x)
+}
+
+```
+
+```{r more testing}
+
+# ---------------------------------------------------------------
+# Simulated data: 200 observations, 8 predictors
+# True model uses V1, V3, and V6 only
+# ---------------------------------------------------------------
+set.seed(42)
+n <- 200
+p <- 8
+
+X_sim <- matrix(rnorm(n * p), nrow = n)
+colnames(X_sim) <- paste0("V", 1:p)
+
+y_sim <- 4 * X_sim[, 1] +
+  2 * X_sim[, 3] -
+  3 * X_sim[, 6] +
+  rnorm(n)
+
+fit_sim <- spider(
+  y     = y_sim,
+  X     = X_sim,
+  p_max = 4,
+  q     = 0.5,
+  m     = 5,
+  seed  = 2026
+)
+
+summary(fit_sim)
+
+# ---------------------------------------------------------------
+# Basic checks
+# ---------------------------------------------------------------
+stopifnot(
+  inherits(fit_sim, "spider"),
+  fit_sim$last_dim >= 1,
+  all(c(1, 3, 6) %in% fit_sim$id_screening)   # true predictors pass screening
+)
+
+# ---------------------------------------------------------------
+# Invariants for every fully screened dimension
+# ---------------------------------------------------------------
+for (d in seq_len(fit_sim$last_dim)) {
+  g <- fit_sim$group[[d]]
+  stopifnot(
+    ncol(g) == d,                                    # right model size
+    anyDuplicated(g) == 0,                           # no duplicate models
+    all(apply(g, 1, function(r) !is.unsorted(r))),   # canonical (sorted)
+    length(fit_sim$criteria[[d]]) == nrow(g)         # scores aligned
+  )
+  if (d >= 2) {
+    stopifnot(
+      nrow(g) <= 5,                                  # m cap respected
+      all(g %in% fit_sim$id_screening)               # only pool predictors
+    )
+  }
+}
+
+# ---------------------------------------------------------------
+# Reproducibility: same seed gives an identical result
+# ---------------------------------------------------------------
+fit_sim2 <- spider(y_sim, X_sim, p_max = 4, q = 0.5, m = 5, seed = 2026)
+stopifnot(identical(fit_sim, fit_sim2))
+
+```
 
