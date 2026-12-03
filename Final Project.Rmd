@@ -643,3 +643,172 @@ stopifnot(identical(fit_sim, fit_sim2))
 
 ```
 
+```{r plot.spider}
+
+plot.spider <- function(x, ask = dev.interactive(), ...) {
+
+  n_dim <- x$last_dim
+
+  # Failed run: nothing to plot
+  if (n_dim == 0) {
+    plot.new()
+    title(main = "SPIDER: criterion values by dimension")
+    text(0.5, 0.5, "No valid models to plot")
+    return(invisible(x))
+  }
+
+  # make the user hit enter to see the next plot
+ if (ask) {
+  old_ask <- devAskNewPage(TRUE)
+  on.exit(devAskNewPage(old_ask))
+}
+
+  # ---------------------------------------------------------------
+  # Panel 1: criterion values by dimension
+  # ---------------------------------------------------------------
+  dim_vec  <- numeric(0)
+  pos_vec  <- numeric(0)
+  score    <- numeric(0)
+  retained <- logical(0)
+
+  for (d in seq_len(n_dim)) {
+    s   <- x$criteria[[d]]
+    ok  <- is.finite(s)                          # failed models (Inf) are not plotted
+    ret <- seq_along(s) %in% x$selected_group[[d]]
+
+    s   <- s[ok]
+    ret <- ret[ok]
+    k   <- length(s)
+
+    # Spread the points sideways so they don't overlap (no randomness)
+    offset <- if (k > 1) seq(-0.2, 0.2, length.out = k) else 0
+
+    dim_vec  <- c(dim_vec, rep(d, k))
+    pos_vec  <- c(pos_vec, d + offset)
+    score    <- c(score, s)
+    retained <- c(retained, ret)
+  }
+
+  plot(
+    pos_vec, score,
+    col  = ifelse(retained, "steelblue", "grey60"),
+    pch  = 19,
+    xaxt = "n",
+    xlim = c(0.5, n_dim + 0.5),
+    ylim = range(c(score, x$thresholds[seq_len(n_dim)]), na.rm = TRUE),
+    xlab = "Model dimension (number of predictors)",
+    ylab = "Criterion value (lower is better)",
+    main = "Criterion values by dimension",
+    ...
+  )
+  axis(1, at = seq_len(n_dim))
+
+  segments(
+    x0 = seq_len(n_dim) - 0.3, x1 = seq_len(n_dim) + 0.3,
+    y0 = x$thresholds[seq_len(n_dim)],
+    col = "red", lwd = 2
+  )
+
+  legend(
+    "topright",
+    legend = c("retained", "not retained", "q-quantile threshold"),
+    col    = c("steelblue", "grey60", "red"),
+    pch    = c(19, 19, NA),
+    lty    = c(NA, NA, 1),
+    lwd    = c(NA, NA, 2),
+    bty    = "n",
+    cex    = 0.8
+  )
+
+  # ---------------------------------------------------------------
+  # Panel 2: number of evaluated and retained models by dimension
+  # ---------------------------------------------------------------
+  n_eval <- sapply(seq_len(n_dim), function(d) nrow(x$group[[d]]))
+  n_ret  <- sapply(seq_len(n_dim), function(d) length(x$selected_group[[d]]))
+
+  counts <- rbind(evaluated = n_eval, retained = n_ret)
+  colnames(counts) <- seq_len(n_dim)
+
+  bar_pos <- barplot(
+    counts,
+    beside = TRUE,
+    col    = c("grey60", "steelblue"),
+    ylim   = c(0, max(n_eval) * 1.2),
+    xlab   = "Model dimension (number of predictors)",
+    ylab   = "Number of models",
+    main   = "Evaluated vs. retained models"
+  )
+
+  text(bar_pos, counts, labels = counts, pos = 3, cex = 0.8)
+
+  legend(
+    "topright",
+    legend = c("evaluated", "retained"),
+    fill   = c("grey60", "steelblue"),
+    bty    = "n",
+    cex    = 0.8
+  )
+
+  invisible(x)
+}
+
+```
+
+```{r extract models}
+
+# Generic
+extract_models <- function(object, ...) {
+  UseMethod("extract_models")
+}
+
+# Method for spider objects
+extract_models.spider <- function(object, ...) {
+
+  # Predictor names (same fallback as summary.spider)
+  p  <- length(object$criteria[[1]])
+  nm <- object$predictor_names
+  if (is.null(nm) || anyNA(nm) || !all(nzchar(nm))) {
+    nm <- paste0("X", seq_len(p))
+  }
+
+  # Every dimension that has stored candidates
+  dims <- which(!vapply(object$group, is.null, logical(1)))
+
+  # One data frame per dimension
+  pieces <- lapply(dims, function(d) {
+    g <- object$group[[d]]
+    n <- nrow(g)
+
+    data.frame(
+      dimension  = rep(d, n),
+      predictors = apply(g, 1, function(r) paste(nm[r], collapse = " + ")),
+      criterion  = object$criteria[[d]],
+      selected   = seq_len(n) %in% object$selected_group[[d]],
+      model_key  = apply(g, 1, paste, collapse = "-"),
+      stringsAsFactors = FALSE
+    )
+  })
+
+  out <- do.call(rbind, pieces)
+  rownames(out) <- NULL
+  out
+}
+
+```
+
+```{r testing extract models}
+
+tab <- extract_models(fit_sim)
+head(tab)
+
+stopifnot(
+  is.data.frame(tab),
+  nrow(tab) == sum(sapply(fit_sim$group, function(g) if (is.null(g)) 0 else nrow(g))),
+  sum(tab$selected) == sum(lengths(fit_sim$selected_group)),
+  anyDuplicated(tab$model_key) == 0     # every model appears once
+)
+
+extract_models(result)   # 5 rows, all Inf, all selected = FALSE
+
+```
+
