@@ -2339,6 +2339,7 @@ not the complete set of near-optimal models. (iii) The results come from one
 split and one seed. (iv) The analysis is predictive: it does not show that any
 predictor causes higher tuition, and correlated predictors (for example
 `Top10perc`/`Top25perc`, `PhD`/`Terminal`) can replace one another.
+
 ## **SPIDER Variant: Rashomon-SPIDER**
 
 ### Modified Rule
