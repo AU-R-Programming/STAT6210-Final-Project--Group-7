@@ -2620,13 +2620,5 @@ state.
 sessionInfo()
 ```
 
-## **Division of Labour**
 
-| Member | Contribution |
-|---|---|
-| Name 1 | ... |
-| Name 2 | ... |
-| Name 3 | ... |
-
-AI use is documented in `AI_USAGE.md` in the repository.
 
