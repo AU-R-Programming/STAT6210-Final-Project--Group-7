@@ -555,15 +555,6 @@ Keep models with AIC values less than or equal to the \(q\)-quantile.
 ### 9. Repeat
 Continue until the maximum model dimension is reached or no valid models remain.
 
-## **Including Plots**
-
-You can also embed plots, for example:
-
-```{r pressure, echo=FALSE}
-plot(pressure)
-```
-
-
 
 ```{r print summary}
 
