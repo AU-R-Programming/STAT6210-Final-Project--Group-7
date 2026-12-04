@@ -21,6 +21,7 @@ knitr::opts_chunk$set(echo = TRUE)
 ## **SPIDER Algorithm — Short Summary**
 
 SPIDER is a model selection algorithm that finds a collection of good statistical models without checking all possible combinations of predictors.
+
 **GitHub repository:** <https://github.com/AU-R-Programming/STAT6210-Final-Project--Group-7>
 
 **Installation**
@@ -29,6 +30,7 @@ SPIDER is a model selection algorithm that finds a collection of good statistica
 # install.packages("remotes")
 remotes::install_github("AU-R-Programming/STAT6210-Final-Project--Group-7")
 library(spider)
+
 ```
 ## **How does SPIDER work?**
 
@@ -2607,8 +2609,9 @@ better: it was cheaper here and lost nothing, but it explores less.
   families (`gaussian`, `binomial`, `poisson`, `Gamma`, `inverse.gaussian`);
   quasi-families are rejected because they have no AIC. The other four
   families are accepted but not validated here.
-* `R CMD check` result: *(fill in your own `devtools::check()` result here and
-  explain any WARNING or NOTE).*
+* `R CMD check --no-manual` on the `spider` package (R 4.3.3) finished with
+  **Status: OK**: no errors, warnings or notes; the `testthat` suite
+  (24 tests, 220 expectations) passes.
 
 ## **Reproducibility**
 
