@@ -46,7 +46,7 @@ On the repository's GitHub page, choose **Code > Download ZIP**, then unzip the 
 This works only if the repository is **public**. Use the "raw" address of the script. Spaces in a file name must be written as `%20`:
 
 ```r
-source("https://raw.githubusercontent.com/<username>/<repository>/main/Final%20Project.R")
+source("https://raw.githubusercontent.com/AU-R-Programming/STAT6210-Final-Project--Group-7/main/Final%20Project.R")
 ```
 
 Replace `main` with your branch name if it is different (some repositories use `master`). If you use this option, skip Step 2, because there is no local folder to point R at.
