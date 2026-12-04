@@ -1,0 +1,418 @@
+---
+title: "SPIDER: Tests and Implementation Bug Report"
+output:
+  html_document:
+    toc: true
+    toc_float:
+      collapsed: true
+    toc_depth: 3
+    code_folding: hide
+editor_options:
+  chunk_output_type: console
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+# Load spider() and summary.spider() before the tests below run.
+# Replace the file name with your own, or delete this line if they are
+# already defined earlier in the document.
+# source("spider.R")
+```
+
+# SPIDER tests
+
+These tests assume `spider()` and `summary.spider()` are already loaded.
+
+## Simulated data
+
+200 observations and 8 predictors. The true model uses V1, V3, and V6 only.
+
+```{r simulate-data}
+set.seed(42)
+n <- 200
+p <- 8
+
+X_sim <- matrix(rnorm(n * p), nrow = n)
+colnames(X_sim) <- paste0("V", 1:p)
+
+y_sim <- 4 * X_sim[, 1] +
+  2 * X_sim[, 3] -
+  3 * X_sim[, 6] +
+  rnorm(n)
+```
+
+## Baseline run
+
+```{r baseline-run}
+fit_sim <- spider(
+  y     = y_sim,
+  X     = X_sim,
+  p_max = 4,
+  q     = 0.5,
+  m     = 5,
+  seed  = 2026
+)
+
+summary(fit_sim)
+
+stopifnot(
+  inherits(fit_sim, "spider"),
+  fit_sim$last_dim >= 1,
+  all(c(1, 3, 6) %in% fit_sim$id_screening)   # true predictors pass screening
+)
+```
+
+## Invariant checker
+
+One pass over every stored dimension. It covers:
+
+- `d` columns per model
+- one score per row
+- strictly increasing rows
+- no duplicate rows
+- valid `selected_group` indices
+- selected scores versus the threshold
+- a retained parent for every model
+- only pool predictors
+- the `m` cap
+
+```{r invariant-checker}
+check_invariants <- function(fit, m = NULL) {
+  n_checked <- 0
+
+  for (d in seq_along(fit$group)) {
+    g   <- fit$group[[d]]
+    s   <- fit$criteria[[d]]
+    sel <- fit$selected_group[[d]]
+    thr <- fit$thresholds[d]
+
+    # Unused slot after an early stop: nothing may be stored for it
+    if (is.null(g)) {
+      stopifnot(is.null(s), is.null(sel))
+      next
+    }
+
+    # Shape, alignment, canonical rows, no duplicates
+    stopifnot(
+      is.matrix(g),                                         # still a matrix
+      ncol(g) == d,                                         # exactly d columns
+      is.numeric(s),
+      length(s) == nrow(g),                                 # one score per row
+      all(apply(g, 1, function(r) all(diff(r) > 0))),       # strictly increasing
+      anyDuplicated(g) == 0                                 # no duplicate rows
+    )
+
+    # Checks that only apply once models are grown from parents
+    if (d >= 2) {
+      stopifnot(all(g %in% fit$id_screening))               # only pool predictors
+      if (!is.null(m)) stopifnot(nrow(g) <= m)              # m cap respected
+
+      # Every model needs at least one retained parent
+      prev_sel <- fit$selected_group[[d - 1]]
+      stopifnot(!is.null(prev_sel), length(prev_sel) > 0)
+      prev        <- fit$group[[d - 1]][prev_sel, , drop = FALSE]
+      parent_keys <- apply(prev, 1, paste, collapse = "-")
+
+      for (i in seq_len(nrow(g))) {
+        sub_keys <- vapply(
+          seq_len(d),
+          function(j) paste(g[i, -j], collapse = "-"),
+          character(1)
+        )
+        stopifnot(any(sub_keys %in% parent_keys))
+      }
+    }
+
+    # Selection checks. A dimension stored but not screened
+    # ("no valid candidates") has selected_group[[d]] = NULL.
+    if (!is.null(sel)) {
+      stopifnot(
+        is.numeric(sel),
+        !anyNA(sel),
+        all(sel == floor(sel)),                             # whole numbers
+        all(sel >= 1),
+        all(sel <= nrow(g)),                                # no row beyond the matrix
+        anyDuplicated(sel) == 0
+      )
+      if (length(sel) > 0) {
+        stopifnot(
+          !is.na(thr),
+          all(is.finite(s[sel])),                           # no failed model retained
+          all(s[sel] <= thr)                                # retained at or below cutoff
+        )
+      }
+      # Every valid model that was NOT retained must be above the cutoff
+      dropped <- setdiff(seq_along(s), sel)
+      dropped <- dropped[is.finite(s[dropped])]
+      stopifnot(all(s[dropped] > thr))
+    }
+
+    n_checked <- n_checked + 1
+  }
+
+  n_checked
+}
+```
+
+```{r invariants-fit-sim}
+n_checked <- check_invariants(fit_sim, m = 5)
+stopifnot(n_checked >= 1)
+cat("Invariants passed in", n_checked, "dimensions (fit_sim)\n")
+```
+
+## Reproducibility, and seeds affect only the sampling step
+
+Using `q = 1` keeps every valid model, so the cap (`m = 5`) really triggers.
+
+```{r reproducibility}
+run <- function(seed) {
+  spider(y_sim, X_sim, p_max = 4, q = 1, m = 5, seed = seed)
+}
+
+fit_a <- run(2026)
+set.seed(999); invisible(runif(10))   # disturb the global random state on purpose
+fit_b <- run(2026)
+fit_c <- run(1)
+
+stopifnot(
+  identical(fit_a, fit_b),                              # same seed, identical result
+  nrow(fit_a$group[[2]]) == 5,                          # the cap really was used
+
+  # Different seed: everything before the sampling is unchanged ...
+  identical(fit_a$group[[1]],    fit_c$group[[1]]),
+  identical(fit_a$criteria[[1]], fit_c$criteria[[1]]),
+  identical(fit_a$id_screening,  fit_c$id_screening),
+  # ... and the capped dimension differs
+  !identical(fit_a$group[[2]],   fit_c$group[[2]])
+)
+
+invisible(check_invariants(fit_a, m = 5))
+invisible(check_invariants(fit_c, m = 5))
+```
+
+With no cap there is no randomness, so any seed gives the same subsets.
+
+```{r reproducibility-no-cap}
+nc_1 <- spider(y_sim, X_sim, p_max = 3, q = 0.5, m = NULL, seed = 1)
+nc_2 <- spider(y_sim, X_sim, p_max = 3, q = 0.5, m = NULL, seed = 2)
+stopifnot(identical(nc_1$group, nc_2$group))
+
+cat("Reproducibility checks passed\n")
+```
+
+## A single candidate row stays a matrix
+
+```{r single-row}
+fit_m1 <- spider(y_sim, X_sim, p_max = 3, q = 1, m = 1)
+
+stopifnot(
+  all(sapply(fit_m1$group, is.matrix)),
+  all(sapply(fit_m1$group[2:3], nrow) == 1)
+)
+invisible(check_invariants(fit_m1, m = 1))
+
+cat("Single-row checks passed\n")
+```
+
+## Invalid inputs give informative errors
+
+Invalid `p_max`, `q`, `m`, or incompatible `X` and `y`.
+
+```{r invalid-inputs}
+expect_msg <- function(expr, msg) {
+  res <- tryCatch({ expr; "no error" },
+                  error = function(e) conditionMessage(e))
+  stopifnot(grepl(msg, res, fixed = TRUE))
+}
+
+# p_max
+expect_msg(spider(y_sim, X_sim, p_max = 0,               q = 0.5), "p_max must be")
+expect_msg(spider(y_sim, X_sim, p_max = ncol(X_sim) + 1, q = 0.5), "p_max must be")
+expect_msg(spider(y_sim, X_sim, p_max = 1.5,             q = 0.5), "p_max must be")
+expect_msg(spider(y_sim, X_sim, p_max = NA,              q = 0.5), "p_max must be")
+
+# q
+expect_msg(spider(y_sim, X_sim, p_max = 2, q = -0.1), "q must be")
+expect_msg(spider(y_sim, X_sim, p_max = 2, q = 1.5),  "q must be")
+expect_msg(spider(y_sim, X_sim, p_max = 2, q = NA),   "q must be")
+
+# m
+expect_msg(spider(y_sim, X_sim, p_max = 2, q = 0.5, m = 0),   "m must be")
+expect_msg(spider(y_sim, X_sim, p_max = 2, q = 0.5, m = 2.5), "m must be")
+expect_msg(spider(y_sim, X_sim, p_max = 2, q = 0.5, m = -3),  "m must be")
+
+# Incompatible X and y
+expect_msg(spider(y_sim, X_sim[1:100, ], p_max = 2, q = 0.5),
+           "number of rows in X must equal")
+expect_msg(spider(y_sim, as.data.frame(X_sim), p_max = 2, q = 0.5),
+           "X must be a numeric matrix")
+
+cat("Invalid-input checks passed\n")
+```
+
+## Tied criterion values
+
+All models at the cutoff are retained. Column 9 duplicates V1, so both have
+identical scores. With `q = 0.1` the cutoff is the lowest score, which they share.
+
+```{r ties}
+fit_tie <- spider(y_sim, cbind(X_sim, dup = X_sim[, 1]), p_max = 1, q = 0.1)
+
+stopifnot(setequal(fit_tie$selected_group[[1]], c(1, 9)))
+
+cat("Tie check passed\n")
+```
+
+## Failed fits keep model-score alignment
+
+A failed fit follows the documented policy without breaking alignment. The
+criterion fails only for models containing both V1 and V3.
+
+```{r failed-fits}
+fail_pair <- function(model) {
+  nm <- names(coef(model))
+  if (any(grepl("V1", nm)) && any(grepl("V3", nm))) NA_real_ else AIC(model)
+}
+
+fit_fail <- spider(y_sim, X_sim, p_max = 3, q = 1, m = NULL,
+                   eval_func = fail_pair)
+
+# Length, retained-model, and threshold checks come from check_invariants()
+invisible(check_invariants(fit_fail))
+
+stopifnot(any(is.infinite(fit_fail$criteria[[2]])))   # failures really happened
+
+for (d in 2:3) {
+  g <- fit_fail$group[[d]]
+  s <- fit_fail$criteria[[d]]
+
+  # Inf appears in exactly the rows that contain both predictor 1 and 3
+  has_both <- apply(g, 1, function(r) all(c(1, 3) %in% r))
+  stopifnot(identical(is.infinite(s), has_both))
+
+  # A finite score belongs to its own row (recompute one directly)
+  k      <- which(!has_both)[1]
+  direct <- AIC(glm(y_sim ~ X_sim[, g[k, ], drop = FALSE]))
+  stopifnot(isTRUE(all.equal(s[k], direct)))
+}
+
+cat("Alignment with failed fits passed\n")
+```
+
+# Implementation bug: a failed search reported success
+
+## The failing example
+
+When every one-predictor model fails, the search should say so. Here the
+criterion always returns `NA`, so every fit is invalid.
+
+```{r bug-example, eval = FALSE}
+always_fails <- function(model) NA_real_
+
+spider(y_sim, X_sim, p_max = 1, q = 0.6, eval_func = always_fails)
+```
+
+## The incorrect behavior
+
+No error was raised, and the returned object looked like a normal run:
+
+```
+$criteria[[1]]    Inf Inf Inf Inf Inf     # every model failed
+$id_screening     integer(0)              # nothing passed screening
+$stop_reason      "reached p_max"         # wrong
+$last_dim         1                       # wrong
+```
+
+The scores and the empty screening pool showed that the search had failed.
+`stop_reason` and `last_dim` said it had finished normally.
+
+## The underlying cause
+
+`stop_reason` and `last_dim` were given their "normal run" values right
+after Stage 3. The `else` branch of Stage 3, which handles "no valid
+scores", never changed them:
+
+```{r bug-cause, eval = FALSE}
+# Buggy version
+if (any(valid)) {
+  # ... compute threshold, select models ...
+} else {
+  selected_group[[1]] <- integer(0)      # no failure reason recorded
+}
+id_screening <- group[[1]][selected_group[[1]], 1]
+
+stop_reason <- "reached p_max"           # default assigned after Stage 3
+last_dim    <- 1
+
+if (p_max >= 2) {
+  # ... the three break statements, each of which sets stop_reason ...
+}
+```
+
+Only the `break` statements inside the Stage 4 loop corrected
+`stop_reason`. With `p_max = 1`, the loop never runs, so nothing could
+correct it.
+
+## The test that exposes it
+
+```{r bug-test}
+always_fails <- function(model) NA_real_
+
+test_all_singletons_fail <- function(spider_fun, p_max) {
+  fit <- spider_fun(y_sim, X_sim, p_max = p_max, q = 0.6,
+                    eval_func = always_fails)
+  stopifnot(
+    inherits(fit, "spider"),                    # no crash
+    all(is.infinite(fit$criteria[[1]])),        # every model failed
+    length(fit$id_screening) == 0,              # nothing passed screening
+    fit$last_dim == 0,                          # no dimension completed
+    fit$stop_reason != "reached p_max"          # failure is reported
+  )
+  invisible(fit)
+}
+```
+
+Run against the buggy version, it stops at `fit$last_dim == 0 is not TRUE`.
+(To show this, save the old version, for example from an earlier GitHub
+commit, as `spider_v1`, and call
+`test_all_singletons_fail(spider_v1, p_max = 1)`.)
+
+## The corrected behavior
+
+The defaults now live in Stage 2, before anything can overwrite them. The
+`else` branch of Stage 3 sets the failure values:
+
+```{r bug-fix, eval = FALSE}
+# Stage 2: starting values
+stop_reason <- "reached p_max"
+last_dim    <- 1
+
+# Stage 3
+if (any(valid)) {
+  # ... compute threshold, select models ...
+} else {
+  selected_group[[1]] <- integer(0)
+  last_dim    <- 0
+  stop_reason <- "no valid models"
+}
+
+# Stage 4: skip the loop when there is nothing to grow from
+if (p_max >= 2 && length(id_screening) > 0) {
+  # ...
+}
+```
+
+The same test now passes for both a one-dimension and a multi-dimension
+search:
+
+```{r bug-fixed}
+fit_1 <- test_all_singletons_fail(spider, p_max = 1)
+fit_3 <- test_all_singletons_fail(spider, p_max = 3)
+
+c(p_max_1 = fit_1$stop_reason, p_max_3 = fit_3$stop_reason)
+c(p_max_1 = fit_1$last_dim,    p_max_3 = fit_3$last_dim)
+```
+
+Both searches report `last_dim = 0` and `"no valid models"`, and the
+failure is also visible in `summary()`.
