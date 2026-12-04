@@ -22,6 +22,16 @@ knitr::opts_chunk$set(echo = TRUE)
 
 SPIDER is a model selection algorithm that finds a collection of good statistical models without checking all possible combinations of predictors.
 
+**GitHub repository:** <https://github.com/AU-R-Programming/STAT6210-Final-Project--Group-7>
+
+**Installation**
+
+```{r install, eval = FALSE}
+# install.packages("remotes")
+remotes::install_github("AU-R-Programming/STAT6210-Final-Project--Group-7")
+library(spider)
+
+```
 ## **How does SPIDER work?**
 
 ### 1. Validate Inputs
@@ -2018,6 +2028,7 @@ Furthermore, SPIDER evaluates only a subset of the possible model space. Consequ
 The Gaussian simulation demonstrated SPIDER's ability to identify competitive models in the presence of strongly correlated predictors. Restrictive parameter settings reduced computational effort but missed an important underlying signal block. The Moderate setting provided the best observed balance between computational cost, AIC performance, and signal block recovery, whereas the Exploratory setting identified a more diverse collection of competitive models.
 
 Overall, these findings highlight the importance of selecting appropriate screening and candidate-cap parameters based on the objectives of the analysis, whether computational efficiency, model performance, or exploration of alternative predictor combinations is prioritized.
+
 ## **Bug Report**
 
 **Failing example.** In an earlier version, the evaluation helper fitted each
@@ -2073,5 +2084,545 @@ returns `FALSE` instead of an error when the field is missing.
 result$criteria[[1]]
 result$meta$stop_reason
 ```
+
+## **Helper Functions for the Analyses**
+
+```{r helpers}
+# Pairwise Jaccard distance matrix between model keys such as "1-3-6"
+jaccard_matrix <- function(keys) {
+  sets <- strsplit(as.character(keys), "-", fixed = TRUE)
+  k <- length(sets)
+  D <- matrix(0, k, k, dimnames = list(keys, keys))
+  for (i in seq_len(k)) for (j in seq_len(k)) {
+    D[i, j] <- 1 - length(intersect(sets[[i]], sets[[j]])) /
+      length(union(sets[[i]], sets[[j]]))
+  }
+  D
+}
+
+# Upper-triangle distances (empty when fewer than two models)
+pairwise <- function(keys) {
+  if (length(keys) < 2) return(numeric(0))
+  D <- jaccard_matrix(keys)
+  D[upper.tri(D)]
+}
+
+n_evaluated <- function(fit) sum(sapply(fit$group, function(g) if (is.null(g)) 0 else nrow(g)))
+n_retained  <- function(fit) sum(lengths(fit$selected_group))
+best_crit   <- function(fit) {
+  s <- unlist(fit$criteria)
+  min(s[is.finite(s)])
+}
+```
+
+## **Real-Data Analysis: College (ISLR2)**
+
+```{r college-data}
+library(ISLR2)
+data("College", package = "ISLR2")
+dim(College)
+sum(is.na(College))      # no missing values
+```
+
+**Design matrix.** The response is `Outstate` (out-of-state tuition). The
+only factor, `Private` (No/Yes), is converted by `model.matrix()` into one
+0/1 dummy variable `PrivateYes` (reference level "No"). The intercept column
+is dropped because `glm()` adds its own. The other 16 variables are numeric
+and used as they are. College has no missing values, so no rows are removed
+or imputed. No scaling is needed, because the AIC of a linear model does not
+depend on the units of the predictors.
+
+```{r college-design}
+X_col <- model.matrix(Outstate ~ ., data = College)[, -1]
+y_col <- College$Outstate
+dim(X_col)
+colnames(X_col)
+```
+
+**Train/test split.** 70% training and 30% test, with seed 6210. SPIDER sees
+only the training data. The test set is used once, at the end, for test
+RMSE. The settings `p_max = 10`, `q = 0.5`, `m = 40`, `seed = 2026` were fixed
+before looking at any test result.
+
+```{r college-split}
+set.seed(6210)
+train_id <- sample(nrow(X_col), size = round(0.7 * nrow(X_col)))
+X_train <- X_col[train_id, ];  y_train <- y_col[train_id]
+X_test  <- X_col[-train_id, ]; y_test_col <- y_col[-train_id]
+c(train = length(y_train), test = length(y_test_col))
+```
+
+### SPIDER on the Training Data
+
+```{r college-spider}
+fit_col <- spider(y_train, X_train, p_max = 10, q = 0.5, m = 40, seed = 2026)
+fit_col
+```
+
+```{r college-dim-table}
+col_sum <- summary(fit_col)
+knitr::kable(
+  col_sum$table[, c("dim", "n_candidates", "n_retained", "threshold", "best_score")],
+  digits = 1,
+  col.names = c("Dimension", "Evaluated", "Retained", "Threshold (AIC)", "Best AIC"),
+  caption = "Table 1. Evaluated and retained models by dimension"
+)
+```
+
+The search stopped with reason "`r fit_col$meta$stop_reason`": only
+`r length(fit_col$id_screening)` of 17 predictors passed screening, so no
+larger model can be formed.
+
+```{r college-fig1, fig.width = 8, fig.height = 5}
+plot(fit_col, ask = FALSE)
+```
+
+*Figure 1. AIC of every evaluated model by dimension (first panel). AIC
+drops quickly over the first 5–6 predictors and then flattens.*
+
+### Final AIC-Based Rashomon Set
+
+The final Rashomon set contains every evaluated model, of any dimension,
+with $\Delta\text{AIC} \le 2$ relative to the best model of the search.
+
+```{r college-rashomon}
+col_models <- extract_models(fit_col)
+col_models <- col_models[is.finite(col_models$criterion), ]
+col_models$Delta_AIC <- col_models$criterion - min(col_models$criterion)
+col_rash <- col_models[col_models$Delta_AIC <= 2, ]
+col_rash <- col_rash[order(col_rash$criterion), ]
+knitr::kable(col_rash[, c("dimension", "predictors", "criterion", "Delta_AIC")],
+             digits = 2, row.names = FALSE,
+             caption = "Table 2. Final Rashomon set (Delta AIC <= 2)")
+```
+
+### Refit on the Training Set and Test RMSE
+
+Each Rashomon model is refitted with `lm()` on the full training set and
+evaluated once on the test set. The intercept-only model and the full model
+with all 17 predictors are added as references.
+
+```{r college-rmse}
+train_df <- data.frame(Outstate = y_train, X_train, check.names = TRUE)
+test_df  <- data.frame(Outstate = y_test_col, X_test, check.names = TRUE)
+safe_names <- names(train_df)[-1]
+
+rmse <- function(obs, pred) sqrt(mean((obs - pred)^2))
+fit_rmse <- function(cols) {
+  rhs <- if (length(cols) == 0) "1" else paste(safe_names[cols], collapse = " + ")
+  m <- lm(as.formula(paste("Outstate ~", rhs)), data = train_df)
+  rmse(test_df$Outstate, predict(m, newdata = test_df))
+}
+
+col_rash$Test_RMSE <- vapply(strsplit(col_rash$model_key, "-"),
+                             function(k) fit_rmse(as.integer(k)), numeric(1))
+ref_rmse <- c(Intercept_only = fit_rmse(integer(0)),
+              Full_model = fit_rmse(seq_along(safe_names)))
+
+knitr::kable(col_rash[, c("dimension", "predictors", "Delta_AIC", "Test_RMSE")],
+             digits = 1, row.names = FALSE,
+             caption = "Table 3. Test RMSE of the final Rashomon models")
+round(ref_rmse, 1)
+```
+
+```{r college-fig3, fig.width = 8, fig.height = 4.5}
+lab <- paste0("M", seq_len(nrow(col_rash)), " (d=", col_rash$dimension, ")")
+rng <- range(c(col_rash$Test_RMSE, ref_rmse["Full_model"]))
+dotchart(col_rash$Test_RMSE, labels = lab, pch = 19, col = "steelblue",
+         xlim = rng + c(-1, 1) * diff(rng) * 0.3,
+         xlab = "Test RMSE (USD)", main = "Final-model test performance")
+abline(v = ref_rmse["Full_model"], lty = 2, col = "red")
+legend("bottomright", legend = "full 17-predictor model", lty = 2,
+       col = "red", bty = "n", cex = 0.8)
+```
+
+*Figure 3. Test RMSE of each Rashomon model (M1 = lowest AIC).*
+
+### Model Composition
+
+```{r college-freq}
+nm_col <- colnames(X_col)
+in_model <- t(vapply(strsplit(col_rash$model_key, "-"), function(k)
+  seq_along(nm_col) %in% as.integer(k), logical(length(nm_col))))
+colnames(in_model) <- nm_col
+freq <- colSums(in_model)
+freq_tab <- data.frame(Predictor = nm_col, Models = freq,
+                       Percent = round(100 * freq / nrow(col_rash), 1))
+freq_tab <- freq_tab[order(-freq_tab$Models), ]
+knitr::kable(freq_tab[freq_tab$Models > 0, ], row.names = FALSE,
+             caption = "Table 4. Predictor frequency in the final Rashomon set")
+```
+
+```{r college-fig2, fig.width = 8, fig.height = 4.5}
+f <- sort(freq[freq > 0])
+old_mar <- par(mar = c(4, 8, 3, 1))
+barplot(100 * f / nrow(col_rash), horiz = TRUE, las = 1, col = "steelblue",
+        xlim = c(0, 100), xlab = "% of Rashomon models containing predictor",
+        main = "Predictor inclusion")
+par(old_mar)
+```
+
+*Figure 2. Predictor inclusion in the final Rashomon set.*
+
+```{r college-jaccard}
+D_col <- jaccard_matrix(col_rash$model_key)
+dimnames(D_col) <- list(lab, lab)
+knitr::kable(D_col, digits = 2, caption = "Table 5. Pairwise Jaccard distances")
+col_jac <- D_col[upper.tri(D_col)]
+round(c(mean = mean(col_jac), min = min(col_jac), max = max(col_jac)), 3)
+core <- freq_tab$Predictor[freq_tab$Percent == 100]
+```
+
+### Uncertainty of the Test RMSE
+
+To check whether the RMSE differences are meaningful, the test set is
+resampled with replacement (2000 bootstrap samples, seed 6210). For each
+sample we recompute the RMSE of every Rashomon model and the difference to
+model M1 (paired, because all models are evaluated on the same test rows).
+
+```{r college-bootstrap}
+pred_rash <- sapply(strsplit(col_rash$model_key, "-"), function(k) {
+  m <- lm(as.formula(paste("Outstate ~", paste(safe_names[as.integer(k)], collapse = " + "))),
+          data = train_df)
+  predict(m, newdata = test_df)
+})
+sq_err <- (test_df$Outstate - pred_rash)^2
+
+set.seed(6210)
+boot_rmse <- replicate(2000, {
+  i <- sample(nrow(sq_err), replace = TRUE)
+  sqrt(colMeans(sq_err[i, , drop = FALSE]))
+})
+boot_rmse <- matrix(boot_rmse, nrow = nrow(col_rash))
+diff_m1 <- sweep(boot_rmse, 2, boot_rmse[1, ])        # RMSE(Mk) - RMSE(M1)
+
+boot_tab <- data.frame(
+  Model = lab,
+  Test_RMSE = col_rash$Test_RMSE,
+  Boot_SE = apply(boot_rmse, 1, sd),
+  Diff_vs_M1_low = apply(diff_m1, 1, quantile, 0.025),
+  Diff_vs_M1_high = apply(diff_m1, 1, quantile, 0.975)
+)
+knitr::kable(boot_tab, digits = 1, row.names = FALSE,
+             caption = "Table 6. Bootstrap uncertainty of test RMSE (95% intervals for the difference to M1)")
+diff_contains_0 <- all(boot_tab$Diff_vs_M1_low[-1] <= 0 & boot_tab$Diff_vs_M1_high[-1] >= 0)
+```
+
+The bootstrap standard error of a single model's test RMSE is about
+`r round(mean(boot_tab$Boot_SE))` USD, while the RMSE values of the Rashomon
+models differ by at most
+`r round(max(col_rash$Test_RMSE) - min(col_rash$Test_RMSE))` USD.
+`r if (diff_contains_0) "Every 95% interval for the paired difference to M1 contains 0" else "Not every 95% interval for the paired difference to M1 contains 0"`,
+so the test set `r if (diff_contains_0) "does not" else "may"` separate these models.
+
+### What the Results Do and Do Not Establish
+
+The final Rashomon set contains `r nrow(col_rash)` models with between
+`r min(col_rash$dimension)` and `r max(col_rash$dimension)` predictors, all
+within 2 AIC units of the best model. Their test RMSE ranges from
+`r round(min(col_rash$Test_RMSE))` to `r round(max(col_rash$Test_RMSE))` USD
+(full model: `r round(ref_rmse["Full_model"])`; intercept only:
+`r round(ref_rmse["Intercept_only"])`). All of them share a core of
+`r length(core)` predictors (`r paste(core, collapse = ", ")`) and differ in a
+few others; the mean pairwise Jaccard distance is `r round(mean(col_jac), 2)`.
+
+**What this shows.** Several different models fit the training data almost
+equally well and also predict the test set almost equally well: a mild
+Rashomon effect. The models disagree mainly about the marginal predictors,
+while the core variables appear in every model. These small models predict
+about as well as the full 17-predictor model.
+
+**What this does not show.** (i) The RMSE differences between the Rashomon
+models are small compared with the bootstrap uncertainty of a
+`r length(y_test_col)`-observation test set (Table 6), so no ranking among
+them is established. (ii) SPIDER evaluated only part of the model space, and
+screening removed `r 17 - length(fit_col$id_screening)` predictors, so this is
+not the complete set of near-optimal models. (iii) The results come from one
+split and one seed. (iv) The analysis is predictive: it does not show that any
+predictor causes higher tuition, and correlated predictors (for example
+`Top10perc`/`Top25perc`, `PhD`/`Terminal`) can replace one another.
+
+## **SPIDER Variant: Rashomon-SPIDER**
+
+### Modified Rule
+
+`spider_rashomon()` keeps everything in the baseline except the retention
+rule for dimensions $d \ge 2$. A model $S$ of dimension $d$ is retained when
+$$C(S) - C_{\min,d} \le \Delta_d,$$
+where $C_{\min,d}$ is the best finite criterion in dimension $d$. Dimension 1
+(validation and screening) is done by the baseline `spider()` itself, so both
+versions start from the same pool and the same dimension-2 candidates. The
+baseline `spider()` is not changed.
+
+* **New argument:** `delta` (one number, or a vector of length `p_max`).
+* **New return information:** `meta$retention = "tolerance"`, `meta$delta`,
+  and `thresholds[d]` $= C_{\min,d} + \Delta_d$.
+* **Retention tolerance vs. final filter:** $\Delta_d$ is used *during* the
+  search and compares a model only with the best model *of the same size*.
+  The final global $\Delta$AIC filter (Rashomon sets above) is applied *after*
+  the search to models of *all* sizes, relative to the single best model. A
+  good 3-predictor model can pass the first and fail the second.
+
+```{r spider-rashomon}
+spider_rashomon <- function(y, X, p_max, q, m = NULL, delta = 2,
+                            family = "gaussian", eval_func = AIC,
+                            seed = 123, quantile_type = 1) {
+
+  # dimension 1 (input validation + screening) is exactly the baseline
+  base <- spider(y, X, p_max = 1, q = q, m = m, family = family,
+                 eval_func = eval_func, seed = seed,
+                 quantile_type = quantile_type)
+
+  if (!is.numeric(p_max) || length(p_max) != 1 || !is.finite(p_max) ||
+      p_max != floor(p_max) ||
+      p_max < 1 || p_max > ncol(X)) {
+    stop("p_max must be an integer between 1 and ncol(X).")
+  }
+  if (!is.numeric(delta) || any(!is.finite(delta)) || any(delta < 0) ||
+      !(length(delta) %in% c(1, p_max))) {
+    stop("delta must be a non-negative number or a vector of length p_max.")
+  }
+  delta <- rep_len(delta, p_max)
+
+  # same random-number handling as the baseline
+  if (exists(".Random.seed", envir = globalenv())) {
+    old_seed <- get(".Random.seed", envir = globalenv())
+    on.exit(assign(".Random.seed", old_seed, envir = globalenv()), add = TRUE)
+  } else {
+    on.exit(rm(".Random.seed", envir = globalenv()), add = TRUE)
+  }
+  set.seed(seed)
+
+  group <- vector("list", p_max);    group[[1]] <- base$group[[1]]
+  criteria <- vector("list", p_max); criteria[[1]] <- base$criteria[[1]]
+  selected_group <- vector("list", p_max)
+  selected_group[[1]] <- base$selected_group[[1]]
+  thresholds <- rep(NA_real_, p_max); thresholds[1] <- base$thresholds[1]
+  id_screening <- base$id_screening
+  model_warnings <- base$warnings
+  stop_reason <- if (base$last_dim == 0 || p_max == 1) base$stop_reason else "reached p_max"
+  last_dim <- base$last_dim
+
+  evaluate_model <- function(indices) {
+    tryCatch({
+      predictors <- X[, indices, drop = FALSE]
+      model <- withCallingHandlers(
+        glm(y ~ predictors, family = family),
+        warning = function(w) {
+          model_warnings <<- c(model_warnings, conditionMessage(w))
+          invokeRestart("muffleWarning")
+        })
+      score <- withCallingHandlers(
+        eval_func(model),
+        warning = function(w) {
+          model_warnings <<- c(model_warnings, conditionMessage(w))
+          invokeRestart("muffleWarning")
+        })
+      if (!isTRUE(model$converged) || anyNA(coef(model)) ||
+          !is.numeric(score) || length(score) != 1 || !is.finite(score)) {
+        stop("Invalid model or criterion value")
+      }
+      score
+    }, error = function(e) {
+      model_warnings <<- c(model_warnings, conditionMessage(e))
+      Inf
+    })
+  }
+
+  if (p_max >= 2 && length(id_screening) > 0) {
+    for (d in 2:p_max) {
+      parents <- group[[d - 1]][selected_group[[d - 1]], , drop = FALSE]
+      if (nrow(parents) == 0) { stop_reason <- "no parents"; break }
+
+      candidates <- matrix(integer(0), nrow = 0, ncol = d)
+      for (i in seq_len(nrow(parents))) {
+        parent <- parents[i, ]
+        for (j in setdiff(id_screening, parent)) {
+          candidates <- rbind(candidates, sort(c(parent, j)))
+        }
+      }
+      candidates <- unique(candidates)
+      rownames(candidates) <- NULL
+      if (nrow(candidates) == 0) { stop_reason <- "no candidates"; break }
+
+      if (!is.null(m) && nrow(candidates) > m) {
+        candidates <- candidates[sample(nrow(candidates), m), , drop = FALSE]
+      }
+      group[[d]] <- candidates
+      criteria[[d]] <- apply(candidates, 1, evaluate_model)
+
+      valid <- is.finite(criteria[[d]])
+      if (!any(valid)) { stop_reason <- "no valid candidates"; break }
+
+      # the ONLY change: tolerance instead of q-quantile
+      thresholds[d] <- min(criteria[[d]][valid]) + delta[d]
+      selected_group[[d]] <- which(valid & criteria[[d]] <= thresholds[d])
+      last_dim <- d
+    }
+  }
+
+  meta <- base$meta
+  meta$retention <- "tolerance"
+  meta$retention_rule <- paste("dimension 1: q-quantile screening;",
+                               "dimensions >= 2: criterion <= minimum + delta[d] (ties retained)")
+  meta$delta <- delta
+  meta$last_dim <- last_dim
+  meta$stop_reason <- stop_reason
+  meta$warnings <- model_warnings
+  meta$p_max <- p_max
+
+  out <- list(group = group, criteria = criteria,
+              selected_group = selected_group, id_screening = id_screening,
+              thresholds = thresholds, meta = meta,
+              seed = seed, warnings = model_warnings,
+              stop_reason = stop_reason, last_dim = last_dim, q = q, m = m,
+              p_max = p_max, family = family, quantile_type = quantile_type,
+              predictor_names = colnames(X))
+  class(out) <- "spider"
+  out
+}
+```
+
+### Tests for the Variant
+
+```{r variant-tests}
+fit_rv <- spider_rashomon(y_sim, X_sim, p_max = 4, q = 0.5, m = 6, delta = 3, seed = 5)
+fit_bv <- spider(y_sim, X_sim, p_max = 4, q = 0.5, m = 6, seed = 5)
+
+# same screening and the same dimension-2 candidates as the baseline
+stopifnot(identical(fit_rv$id_screening, fit_bv$id_screening),
+          identical(unname(fit_rv$group[[2]]), unname(fit_bv$group[[2]])))
+
+for (d in seq_len(fit_rv$meta$last_dim)) {
+  g <- fit_rv$group[[d]]; s <- fit_rv$criteria[[d]]; sel <- fit_rv$selected_group[[d]]
+  stopifnot(ncol(g) == d, length(s) == nrow(g), anyDuplicated(g) == 0,
+            all(s[sel] <= fit_rv$thresholds[d]))
+  if (d >= 2) {
+    # threshold formula and retained set follow the tolerance rule
+    stopifnot(all.equal(fit_rv$thresholds[d], min(s[is.finite(s)]) + 3),
+              identical(sel, which(is.finite(s) & s <= min(s[is.finite(s)]) + 3)))
+  }
+}
+expect_err(spider_rashomon(y_sim, X_sim, 3, 0.5, delta = -1), "delta")
+cat("Variant checks passed\n")
+```
+
+### Comparison Under an Equal Computational Budget (Same Cap)
+
+Both versions use the same `q`, `m`, `p_max` and `seed`, so the cap allows at
+most the same number of evaluations per dimension. The budget is therefore
+equal as an *upper limit*; the number of models each version actually
+evaluates can differ and is reported in the `Evaluated` column. We compare the baseline
+with $\Delta = 2$ and $\Delta = 10$, chosen in advance.
+
+```{r variant-compare}
+compare_runs <- function(runs) {
+  all_best <- min(sapply(runs, best_crit))
+  data.frame(
+    Method = names(runs),
+    Evaluated = sapply(runs, n_evaluated),
+    Retained = sapply(runs, n_retained),
+    Completed_dim = sapply(runs, function(f) f$meta$last_dim),
+    Best_AIC = round(sapply(runs, best_crit), 2),
+    Global_Rashomon = sapply(runs, function(f) {
+      tb <- extract_models(f); sum(tb$criterion - all_best <= 2)
+    }),
+    # diversity among retained models of the SAME dimension
+    Jaccard_within_dim = round(sapply(runs, function(f) {
+      tb <- extract_models(f)
+      tb <- tb[tb$selected & tb$dimension >= 2, ]
+      x <- unlist(lapply(split(tb$model_key, tb$dimension), pairwise))
+      if (length(x)) mean(x) else NA
+    }), 3),
+    row.names = NULL
+  )
+}
+
+var_sim <- list(
+  Baseline     = spider(y_gauss, X_gauss, p_max = 5, q = 0.6, m = 30, seed = 2026),
+  Rashomon_d2  = spider_rashomon(y_gauss, X_gauss, p_max = 5, q = 0.6, m = 30,
+                                 delta = 2, seed = 2026),
+  Rashomon_d10 = spider_rashomon(y_gauss, X_gauss, p_max = 5, q = 0.6, m = 30,
+                                 delta = 10, seed = 2026)
+)
+var_sim_tab <- compare_runs(var_sim)
+var_sim_tab$All_blocks_in_best <- sapply(var_sim, function(f) {
+  tb <- extract_models(f)
+  gauss_block_recovery(tb$model_key[which.min(tb$criterion)])$All_Blocks
+})
+knitr::kable(var_sim_tab, caption = "Variant comparison: Gaussian simulation (q = 0.6, m = 30)")
+
+var_col <- list(
+  Baseline     = fit_col,
+  Rashomon_d2  = spider_rashomon(y_train, X_train, p_max = 10, q = 0.5, m = 40,
+                                 delta = 2, seed = 2026),
+  Rashomon_d10 = spider_rashomon(y_train, X_train, p_max = 10, q = 0.5, m = 40,
+                                 delta = 10, seed = 2026)
+)
+var_col_tab <- compare_runs(var_col)
+var_col_tab$Test_RMSE_best <- round(sapply(var_col, function(f) {
+  tb <- extract_models(f)
+  fit_rmse(as.integer(strsplit(tb$model_key[which.min(tb$criterion)], "-")[[1]]))
+}), 1)
+knitr::kable(var_col_tab, caption = "Variant comparison: College training data (q = 0.5, m = 40)")
+vs <- var_sim_tab; vc <- var_col_tab
+```
+
+### Interpretation of the Variant
+
+**Cost.** With the same cap, the tolerance rule retains far fewer parents
+(simulation: `r paste(vs$Retained, collapse = " / ")` retained models for
+Baseline / $\Delta=2$ / $\Delta=10$), so it generates fewer candidates and
+evaluates fewer models (`r paste(vs$Evaluated, collapse = " / ")`; College:
+`r paste(vc$Evaluated, collapse = " / ")`). With $\Delta = 2$ the search is
+close to a greedy forward search; a larger $\Delta$ moves it back toward the
+baseline.
+
+**Quality.** In both data sets all three runs found the same best AIC
+(simulation `r vs$Best_AIC[1]`; College `r vc$Best_AIC[1]`, with the same best
+model and test RMSE `r vc$Test_RMSE_best[1]`) and the same number of globally
+competitive models. Here the variant reached the baseline's result at a
+fraction of the cost.
+
+**Diversity.** Among retained models of the same dimension, the mean Jaccard
+distance was `r paste(vs$Jaccard_within_dim, collapse = " / ")` in the
+simulation (NA means at most one retained model per dimension). The tolerance
+rule explores a narrower neighbourhood of the best model: with $\Delta = 2$ it
+keeps a single path, and with $\Delta = 10$ its retained models overlap more
+than the baseline's.
+
+**Caveats.** The quantile rule always keeps about a fraction $q$, whatever the
+gap between models; the tolerance rule adapts to how many models are really
+close. Its risk is that a narrow search can miss a better model whose smaller
+sub-models were not near-optimal in their own dimension. With one data set,
+one seed and two $\Delta$ values we cannot claim the variant is generally
+better: it was cheaper here and lost nothing, but it explores less.
+
+## **Overall Limitations**
+
+* SPIDER evaluates only part of the model space; screening is based on
+  singleton models, so a predictor that is only useful together with others
+  can be screened out.
+* Model selection uses AIC on training data; test RMSE comes from one
+  train/test split and has sampling uncertainty.
+* Only the Gaussian family was studied. `spider()` accepts exactly five
+  families (`gaussian`, `binomial`, `poisson`, `Gamma`, `inverse.gaussian`);
+  quasi-families are rejected because they have no AIC. The other four
+  families are accepted but not validated here.
+* `R CMD check --no-manual` on the `spider` package (R 4.3.3) finished with
+  **Status: OK**: no errors, warnings or notes; the `testthat` suite
+  (24 tests, 220 expectations) passes.
+
+## **Reproducibility**
+
+Seeds: test data `123`; small simulation `42`; Gaussian simulation `2026`;
+SPIDER sampling `2026`; College train/test split `6210`; tie test `4`.
+`spider()` sets its seed internally and restores the user's random-number
+state.
+
+```{r session}
+sessionInfo()
+```
+
 
 
