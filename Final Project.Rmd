@@ -389,11 +389,10 @@ if (p_max >= 2) {
 ```
 
 
+
 ### 2. Fit Singleton Models 
 Build a separate model for each predictor and calculate its AIC.
-<<<<<<< HEAD
 
-=======
 ```{r test-singleton}
 set.seed(123)
 
@@ -412,7 +411,7 @@ result <- spider(
 
 result
 ```
->>>>>>> 28a12e66c3e35a54bd1c4ada4ca24881f05c670a
+
 
 ### 3. Screen Predictors
 Keep the best predictors using the \(q\)-quantile.
@@ -443,4 +442,1083 @@ You can also embed plots, for example:
 plot(pressure)
 ```
 
-Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
+
+
+```{r print summary}
+
+print.summary.spider <- function(x, ...) {
+
+  cat("SPIDER model search summary\n")
+  cat("---------------------------\n\n")
+
+  # Settings
+  cat("Settings:\n")
+  cat("  family:        ", x$family, "\n")
+  cat("  q:             ", x$q, "\n")
+  cat("  m (cap):       ", if (is.null(x$m)) "none" else x$m, "\n")
+  cat("  p_max:         ", x$p_max, "\n")
+  cat("  quantile type: ", x$quantile_type, "\n")
+  cat("  seed:          ", x$seed, "\n\n")
+
+  # Screening pool
+  cat("Screening:\n")
+  cat("  ", length(x$screened), " of ", x$n_predictors,
+      " predictors passed screening\n", sep = "")
+  if (length(x$screened) > 0) {
+    cat("  pool:", paste(x$screened, collapse = ", "), "\n")
+  }
+  cat("\n")
+
+  # Search outcome
+  cat("Search outcome:\n")
+  cat("  stop reason:   ", x$stop_reason, "\n")
+  cat("  last dimension:", x$last_dim, "\n\n")
+
+  # Results
+  if (nrow(x$table) > 0) {
+    cat("Results by dimension:\n")
+    print(x$table, row.names = FALSE, digits = 6)
+
+    cat("\nOverall best model (dimension ", x$best_dim, "):\n", sep = "")
+    cat("  ", x$best_model, "\n", sep = "")
+    cat("  score: ", format(x$best_score, digits = 6), "\n", sep = "")
+  } else {
+    cat("No valid models were found.\n")
+  }
+
+  # Logged messages
+  if (x$n_warnings > 0) {
+    cat("\n", x$n_warnings,
+        " warning/error message(s) logged; see $warnings in the spider object.\n",
+        sep = "")
+  }
+
+  invisible(x)
+}
+
+```
+
+```{r plot.spider}
+
+plot.spider <- function(x, ask = dev.interactive(), ...) {
+
+  n_dim <- x$last_dim
+
+  # Failed run: nothing to plot
+  if (n_dim == 0) {
+    plot.new()
+    title(main = "SPIDER: criterion values by dimension")
+    text(0.5, 0.5, "No valid models to plot")
+    return(invisible(x))
+  }
+
+  # make the user hit enter to see the next plot
+ if (ask) {
+  old_ask <- devAskNewPage(TRUE)
+  on.exit(devAskNewPage(old_ask))
+}
+
+  # ---------------------------------------------------------------
+  # Panel 1: criterion values by dimension
+  # ---------------------------------------------------------------
+  dim_vec  <- numeric(0)
+  pos_vec  <- numeric(0)
+  score    <- numeric(0)
+  retained <- logical(0)
+
+  for (d in seq_len(n_dim)) {
+    s   <- x$criteria[[d]]
+    ok  <- is.finite(s)                          # failed models (Inf) are not plotted
+    ret <- seq_along(s) %in% x$selected_group[[d]]
+
+    s   <- s[ok]
+    ret <- ret[ok]
+    k   <- length(s)
+
+    # Spread the points sideways so they don't overlap (no randomness)
+    offset <- if (k > 1) seq(-0.2, 0.2, length.out = k) else 0
+
+    dim_vec  <- c(dim_vec, rep(d, k))
+    pos_vec  <- c(pos_vec, d + offset)
+    score    <- c(score, s)
+    retained <- c(retained, ret)
+  }
+
+  plot(
+    pos_vec, score,
+    col  = ifelse(retained, "steelblue", "grey60"),
+    pch  = 19,
+    xaxt = "n",
+    xlim = c(0.5, n_dim + 0.5),
+    ylim = range(c(score, x$thresholds[seq_len(n_dim)]), na.rm = TRUE),
+    xlab = "Model dimension (number of predictors)",
+    ylab = "Criterion value (lower is better)",
+    main = "Criterion values by dimension",
+    ...
+  )
+  axis(1, at = seq_len(n_dim))
+
+  segments(
+    x0 = seq_len(n_dim) - 0.3, x1 = seq_len(n_dim) + 0.3,
+    y0 = x$thresholds[seq_len(n_dim)],
+    col = "red", lwd = 2
+  )
+
+  legend(
+    "topright",
+    legend = c("retained", "not retained", "q-quantile threshold"),
+    col    = c("steelblue", "grey60", "red"),
+    pch    = c(19, 19, NA),
+    lty    = c(NA, NA, 1),
+    lwd    = c(NA, NA, 2),
+    bty    = "n",
+    cex    = 0.8
+  )
+
+  # ---------------------------------------------------------------
+  # Panel 2: number of evaluated and retained models by dimension
+  # ---------------------------------------------------------------
+  n_eval <- sapply(seq_len(n_dim), function(d) nrow(x$group[[d]]))
+  n_ret  <- sapply(seq_len(n_dim), function(d) length(x$selected_group[[d]]))
+
+  counts <- rbind(evaluated = n_eval, retained = n_ret)
+  colnames(counts) <- seq_len(n_dim)
+
+  bar_pos <- barplot(
+    counts,
+    beside = TRUE,
+    col    = c("grey60", "steelblue"),
+    ylim   = c(0, max(n_eval) * 1.2),
+    xlab   = "Model dimension (number of predictors)",
+    ylab   = "Number of models",
+    main   = "Evaluated vs. retained models"
+  )
+
+  text(bar_pos, counts, labels = counts, pos = 3, cex = 0.8)
+
+  legend(
+    "topright",
+    legend = c("evaluated", "retained"),
+    fill   = c("grey60", "steelblue"),
+    bty    = "n",
+    cex    = 0.8
+  )
+
+  invisible(x)
+}
+
+```
+
+```{r extract models}
+
+# Generic
+extract_models <- function(object, ...) {
+  UseMethod("extract_models")
+}
+
+# Method for spider objects
+extract_models.spider <- function(object, ...) {
+
+  # Predictor names (same fallback as summary.spider)
+  p  <- length(object$criteria[[1]])
+  nm <- object$predictor_names
+  if (is.null(nm) || anyNA(nm) || !all(nzchar(nm))) {
+    nm <- paste0("X", seq_len(p))
+  }
+
+  # Every dimension that has stored candidates
+  dims <- which(!vapply(object$group, is.null, logical(1)))
+
+  # One data frame per dimension
+  pieces <- lapply(dims, function(d) {
+    g <- object$group[[d]]
+    n <- nrow(g)
+
+    data.frame(
+      dimension  = rep(d, n),
+      predictors = apply(g, 1, function(r) paste(nm[r], collapse = " + ")),
+      criterion  = object$criteria[[d]],
+      selected   = seq_len(n) %in% object$selected_group[[d]],
+      model_key  = apply(g, 1, paste, collapse = "-"),
+      stringsAsFactors = FALSE
+    )
+  })
+
+  out <- do.call(rbind, pieces)
+  rownames(out) <- NULL
+  out
+}
+
+```
+
+## **Gaussian Simulation Study**
+
+The purpose of this simulation study is to evaluate the performance of
+SPIDER when multiple predictors are strongly correlated. Correlated
+predictors may contain similar information, allowing different models
+to achieve comparable AIC values.
+
+### Simulation Data Generation
+
+```{r gaussian-simulation-data}
+# Set seed for reproducibility
+set.seed(2026)
+
+# Number of observations
+n_gauss <- 250
+
+# Generate three independent latent signals
+z1 <- rnorm(n_gauss)
+z2 <- rnorm(n_gauss)
+z3 <- rnorm(n_gauss)
+
+# Block 1: Four correlated predictors
+block1 <- cbind(
+  X1 = z1 + rnorm(n_gauss, sd = 0.3),
+  X2 = z1 + rnorm(n_gauss, sd = 0.3),
+  X3 = z1 + rnorm(n_gauss, sd = 0.3),
+  X4 = z1 + rnorm(n_gauss, sd = 0.3)
+)
+
+# Block 2: Four correlated predictors
+block2 <- cbind(
+  X5 = z2 + rnorm(n_gauss, sd = 0.3),
+  X6 = z2 + rnorm(n_gauss, sd = 0.3),
+  X7 = z2 + rnorm(n_gauss, sd = 0.3),
+  X8 = z2 + rnorm(n_gauss, sd = 0.3)
+)
+
+# Block 3: Four correlated predictors
+block3 <- cbind(
+  X9  = z3 + rnorm(n_gauss, sd = 0.3),
+  X10 = z3 + rnorm(n_gauss, sd = 0.3),
+  X11 = z3 + rnorm(n_gauss, sd = 0.3),
+  X12 = z3 + rnorm(n_gauss, sd = 0.3)
+)
+
+# Generate three independent noise predictors
+noise_gauss <- cbind(
+  X13 = rnorm(n_gauss),
+  X14 = rnorm(n_gauss),
+  X15 = rnorm(n_gauss)
+)
+
+# Combine all predictors into one matrix
+X_gauss <- cbind(block1, block2, block3, noise_gauss)
+
+# Generate the Gaussian response
+y_gauss <- 3 * z1 + 2 * z2 - 2.5 * z3 +
+  rnorm(n_gauss, sd = 1)
+
+# Check the dimensions of the simulated data
+dim(X_gauss)
+length(y_gauss)
+
+# Examine correlations among predictors
+round(cor(X_gauss), 2)
+```
+
+### Correlation Structure of Simulated Predictors
+
+A correlation heatmap is used to visualize the relationships among
+the simulated predictors and verify the presence of three strongly
+correlated predictor blocks.
+
+```{r gaussian-correlation, fig.width=8, fig.height=7}
+# Calculate the correlation matrix
+cor_gauss <- cor(X_gauss)
+
+# Visualize correlations
+heatmap(
+  cor_gauss,
+  Rowv = NA,
+  Colv = NA,
+  scale = "none",
+  symm = TRUE,
+  col = colorRampPalette(c("blue", "white", "red"))(100),
+  margins = c(6, 6),
+  main = "Correlation Structure of Simulated Predictors"
+)
+
+# Calculate average within-block correlations
+mean_block_cor <- function(block) {
+  cor_matrix <- cor(block)
+  mean(cor_matrix[upper.tri(cor_matrix)])
+}
+
+# Summarize within-block correlations
+block_correlations <- data.frame(
+  Block = c("Block 1", "Block 2", "Block 3"),
+  Predictors = c("X1-X4", "X5-X8", "X9-X12"),
+  Mean_Correlation = round(c(
+    mean_block_cor(block1),
+    mean_block_cor(block2),
+    mean_block_cor(block3)
+  ), 3)
+)
+
+knitr::kable(block_correlations,
+             caption = "Mean within-block predictor correlations")
+```
+
+### SPIDER Search Under Different Parameter Settings
+
+To investigate how the screening quantile (q) and candidate cap (m)
+influence model exploration, three parameter combinations were
+evaluated using the same simulated Gaussian dataset. The maximum
+model dimension and random seed were kept constant across all runs.
+
+```{r gaussian-spider-search}
+# Define three parameter combinations
+gauss_settings <- data.frame(
+  Setting = c("Restrictive", "Moderate", "Exploratory"),
+  q = c(0.4, 0.6, 0.9),
+  m = c(10, 30, 100)
+)
+
+knitr::kable(gauss_settings,
+             caption = "SPIDER parameter combinations")
+
+# Initialize storage for SPIDER results
+gauss_results <- vector("list", nrow(gauss_settings))
+names(gauss_results) <- gauss_settings$Setting
+
+# Initialize storage for computation time
+gauss_runtime <- numeric(nrow(gauss_settings))
+
+# Run SPIDER for each parameter combination
+for (i in seq_len(nrow(gauss_settings))) {
+
+  gauss_runtime[i] <- system.time({
+
+    gauss_results[[i]] <- spider(
+      y = y_gauss,
+      X = X_gauss,
+      p_max = 5,
+      q = gauss_settings$q[i],
+      m = gauss_settings$m[i],
+      family = "gaussian",
+      eval_func = AIC,
+      seed = 2026
+    )
+
+  })["elapsed"]
+}
+
+# Display the summary of each SPIDER run
+summary(gauss_results[["Restrictive"]])
+summary(gauss_results[["Moderate"]])
+summary(gauss_results[["Exploratory"]])
+```
+
+### Computational Performance and Model Exploration
+
+The three SPIDER settings were compared based on computation time,
+the number of screened predictors, the number of evaluated and
+retained models, the maximum completed model dimension, and the
+best AIC value.
+
+```{r gaussian-performance-comparison}
+# Initialize the comparison table
+gauss_comparison <- gauss_settings
+
+# Add computation time
+gauss_comparison$Runtime_sec <- round(gauss_runtime, 3)
+
+# Number of predictors passing initial screening
+gauss_comparison$Screened <- sapply(
+  gauss_results,
+  function(fit) length(fit$id_screening)
+)
+
+# Total number of evaluated models
+gauss_comparison$Evaluated <- sapply(
+  gauss_results,
+  function(fit) {
+    sum(sapply(fit$group, function(g) {
+      if (is.null(g)) 0 else nrow(g)
+    }))
+  }
+)
+
+# Total number of retained models
+gauss_comparison$Retained <- sapply(
+  gauss_results,
+  function(fit) sum(lengths(fit$selected_group))
+)
+
+# Maximum completed model dimension
+gauss_comparison$Completed_dim <- sapply(
+  gauss_results,
+  function(fit) fit$last_dim
+)
+
+# Best AIC across evaluated models
+gauss_comparison$Best_AIC <- sapply(
+  gauss_results,
+  function(fit) {
+    scores <- unlist(fit$criteria)
+    scores <- scores[is.finite(scores)]
+
+    if (length(scores) == 0) {
+      return(NA_real_)
+    }
+
+    min(scores)
+  }
+)
+
+# Round AIC values
+gauss_comparison$Best_AIC <- round(
+  gauss_comparison$Best_AIC, 2
+)
+
+# Percentage of evaluated models retained
+gauss_comparison$Retention_pct <- round(
+  100 * gauss_comparison$Retained /
+    gauss_comparison$Evaluated, 2
+)
+
+# Display the comparison table
+knitr::kable(
+  gauss_comparison,
+  caption = "Computational performance of SPIDER under different settings",
+  row.names = FALSE
+)
+```
+
+### Comparison of Evaluated and Retained Models
+
+```{r gaussian-model-counts, fig.width=8, fig.height=5}
+# Create a matrix of evaluated and retained model counts
+gauss_counts <- rbind(
+  Evaluated = gauss_comparison$Evaluated,
+  Retained = gauss_comparison$Retained
+)
+
+# Assign setting names
+colnames(gauss_counts) <- gauss_comparison$Setting
+
+# Create a grouped bar plot
+gauss_bar <- barplot(
+  gauss_counts,
+  beside = TRUE,
+  col = c("grey60", "steelblue"),
+  ylim = c(0, max(gauss_counts) * 1.2),
+  xlab = "SPIDER parameter setting",
+  ylab = "Number of models",
+  main = "Evaluated and Retained Models"
+)
+
+# Add numerical labels
+text(
+  gauss_bar,
+  gauss_counts,
+  labels = gauss_counts,
+  pos = 3,
+  cex = 0.8
+)
+
+# Add legend
+legend(
+  "topleft",
+  legend = c("Evaluated", "Retained"),
+  fill = c("grey60", "steelblue"),
+  bty = "n"
+)
+```
+
+### Model Performance and Size Distribution
+
+The evaluated models were compared across model dimensions to
+investigate how the parameter settings influence model complexity
+and AIC performance.
+
+```{r gaussian-model-extraction}
+# Extract models from each SPIDER result
+gauss_model_tables <- lapply(
+  names(gauss_results),
+  function(setting) {
+
+    tab <- extract_models(gauss_results[[setting]])
+
+    # Identify the parameter setting
+    tab$Setting <- setting
+
+    return(tab)
+  }
+)
+
+# Combine the three model tables
+gauss_all_models <- do.call(rbind, gauss_model_tables)
+
+# Remove models with nonfinite criterion values
+gauss_valid_models <- gauss_all_models[
+  is.finite(gauss_all_models$criterion), ]
+
+# Extract retained models
+gauss_retained_models <- gauss_valid_models[
+  gauss_valid_models$selected, ]
+
+# Preview the combined model table
+head(gauss_valid_models)
+```
+
+### Best AIC Across Model Dimensions
+
+```{r gaussian-aic-dimension, fig.width=8, fig.height=5}
+# Calculate the minimum AIC for each setting and dimension
+gauss_best_by_dim <- aggregate(
+  criterion ~ Setting + dimension,
+  data = gauss_valid_models,
+  FUN = min
+)
+
+# Rename the criterion column
+names(gauss_best_by_dim)[3] <- "Best_AIC"
+
+# Display the results
+knitr::kable(
+  gauss_best_by_dim,
+  digits = 2,
+  caption = "Best AIC by parameter setting and model dimension"
+)
+
+# Define colors for the three settings
+gauss_colors <- c(
+  Restrictive = "firebrick",
+  Moderate = "steelblue",
+  Exploratory = "darkgreen"
+)
+
+# Initialize an empty plot
+plot(
+  NA,
+  xlim = range(gauss_best_by_dim$dimension),
+  ylim = range(gauss_best_by_dim$Best_AIC),
+  xaxt = "n",
+  xlab = "Model dimension",
+  ylab = "Best AIC",
+  main = "Best AIC Across Model Dimensions"
+)
+
+axis(1, at = 1:5)
+
+# Add a line for each setting
+for (setting in names(gauss_results)) {
+
+  temp <- gauss_best_by_dim[
+    gauss_best_by_dim$Setting == setting, ]
+
+  temp <- temp[order(temp$dimension), ]
+
+  lines(
+    temp$dimension,
+    temp$Best_AIC,
+    type = "b",
+    pch = 19,
+    lwd = 2,
+    col = gauss_colors[setting]
+  )
+}
+
+legend(
+  "topright",
+  legend = names(gauss_colors),
+  col = gauss_colors,
+  lwd = 2,
+  pch = 19,
+  bty = "n"
+)
+```
+
+### Distribution of Evaluated and Retained Model Sizes
+
+```{r gaussian-size-distribution, fig.width=9, fig.height=7}
+# Count evaluated models by setting and dimension
+gauss_size_evaluated <- table(
+  factor(
+    gauss_all_models$dimension,
+    levels = 1:5
+  ),
+  factor(
+    gauss_all_models$Setting,
+    levels = names(gauss_results)
+  )
+)
+
+# Count retained models by setting and dimension
+gauss_size_retained <- table(
+  factor(
+    gauss_retained_models$dimension,
+    levels = 1:5
+  ),
+  factor(
+    gauss_retained_models$Setting,
+    levels = names(gauss_results)
+  )
+)
+
+# Display evaluated model counts
+knitr::kable(
+  gauss_size_evaluated,
+  caption = "Evaluated models by dimension"
+)
+
+# Display retained model counts
+knitr::kable(
+  gauss_size_retained,
+  caption = "Retained models by dimension"
+)
+
+# Save current graphical settings
+gauss_old_par <- par(mfrow = c(2, 1))
+
+# Plot evaluated model counts
+barplot(
+  t(gauss_size_evaluated),
+  beside = TRUE,
+  col = gauss_colors,
+  xlab = "Model dimension",
+  ylab = "Number of models",
+  main = "Evaluated Models by Dimension"
+)
+
+legend(
+  "topleft",
+  legend = names(gauss_colors),
+  fill = gauss_colors,
+  bty = "n"
+)
+
+# Plot retained model counts
+barplot(
+  t(gauss_size_retained),
+  beside = TRUE,
+  col = gauss_colors,
+  xlab = "Model dimension",
+  ylab = "Number of models",
+  main = "Retained Models by Dimension"
+)
+
+legend(
+  "topleft",
+  legend = names(gauss_colors),
+  fill = gauss_colors,
+  bty = "n"
+)
+
+# Restore previous graphical settings
+par(gauss_old_par)
+```
+
+### Identification of the AIC-Based Rashomon Set
+
+The Rashomon set was defined as the collection of evaluated models
+whose AIC values were within two units of the minimum AIC obtained
+under each parameter setting. This allows us to identify multiple
+competitive models rather than focusing on a single optimal model.
+
+```{r gaussian-rashomon}
+# Define the AIC tolerance
+gauss_delta <- 2
+
+# Initialize storage for Rashomon sets
+gauss_rashomon <- vector("list", length(gauss_results))
+names(gauss_rashomon) <- names(gauss_results)
+
+# Identify Rashomon models for each setting
+for (setting in names(gauss_results)) {
+
+  # Extract valid models for the current setting
+  temp <- gauss_valid_models[
+    gauss_valid_models$Setting == setting, ]
+
+  # Find the minimum AIC
+  best_aic <- min(temp$criterion)
+
+  # Calculate delta AIC
+  temp$Delta_AIC <- temp$criterion - best_aic
+
+  # Retain models within the AIC tolerance
+  rashomon <- temp[
+    temp$Delta_AIC <= gauss_delta, ]
+
+  # Arrange models from lowest to highest AIC
+  rashomon <- rashomon[order(rashomon$criterion), ]
+
+  # Store the Rashomon set
+  gauss_rashomon[[setting]] <- rashomon
+}
+
+# Summarize the Rashomon sets
+gauss_rashomon_summary <- data.frame(
+  Setting = names(gauss_rashomon),
+
+  Rashomon_Size = sapply(
+    gauss_rashomon, nrow
+  ),
+
+  Best_AIC = sapply(
+    gauss_rashomon,
+    function(tab) min(tab$criterion)
+  ),
+
+  Worst_Rashomon_AIC = sapply(
+    gauss_rashomon,
+    function(tab) max(tab$criterion)
+  ),
+
+  Min_Dimension = sapply(
+    gauss_rashomon,
+    function(tab) min(tab$dimension)
+  ),
+
+  Max_Dimension = sapply(
+    gauss_rashomon,
+    function(tab) max(tab$dimension)
+  )
+)
+
+# Display the summary table
+knitr::kable(
+  gauss_rashomon_summary,
+  digits = 2,
+  row.names = FALSE,
+  caption = "Summary of AIC-based Rashomon sets"
+)
+
+# Display up to five competitive models from each setting
+for (setting in names(gauss_rashomon)) {
+
+  cat("\n", setting, "setting:\n")
+
+  print(head(
+    gauss_rashomon[[setting]][,
+      c("dimension", "predictors",
+        "criterion", "Delta_AIC")],
+    5
+  ))
+}
+```
+
+### Pairwise Jaccard Diversity of Rashomon Models
+
+Pairwise Jaccard distance was used to quantify the diversity of
+predictor combinations within each Rashomon set. A distance of zero
+indicates identical predictor sets, whereas a distance of one
+indicates that two models share no common predictors.
+
+```{r gaussian-jaccard-diversity}
+# Define a function to calculate Jaccard distance
+gauss_jaccard_distance <- function(model1, model2) {
+
+  common <- length(intersect(model1, model2))
+  total <- length(union(model1, model2))
+
+  return(1 - common / total)
+}
+
+# Define a function to calculate all pairwise distances
+gauss_pairwise_jaccard <- function(tab) {
+
+  # At least two models are required
+  if (nrow(tab) < 2) {
+    return(numeric(0))
+  }
+
+  # Convert model keys into predictor sets
+  model_sets <- strsplit(
+    as.character(tab$model_key), "-"
+  )
+
+  # Generate all unique pairs of models
+  pairs <- combn(seq_along(model_sets), 2)
+
+  # Calculate Jaccard distance for each pair
+  distances <- apply(
+    pairs, 2,
+    function(pair) {
+      gauss_jaccard_distance(
+        model_sets[[pair[1]]],
+        model_sets[[pair[2]]]
+      )
+    }
+  )
+
+  return(distances)
+}
+
+# Calculate pairwise distances for each Rashomon set
+gauss_jaccard_results <- lapply(
+  gauss_rashomon,
+  gauss_pairwise_jaccard
+)
+
+# Summarize Jaccard diversity
+gauss_jaccard_summary <- data.frame(
+  Setting = names(gauss_jaccard_results),
+
+  Number_of_Pairs = sapply(
+    gauss_jaccard_results, length
+  ),
+
+  Mean_Distance = sapply(
+    gauss_jaccard_results,
+    function(x) {
+      if (length(x) == 0) NA_real_ else mean(x)
+    }
+  ),
+
+  Median_Distance = sapply(
+    gauss_jaccard_results,
+    function(x) {
+      if (length(x) == 0) NA_real_ else median(x)
+    }
+  ),
+
+  Min_Distance = sapply(
+    gauss_jaccard_results,
+    function(x) {
+      if (length(x) == 0) NA_real_ else min(x)
+    }
+  ),
+
+  Max_Distance = sapply(
+    gauss_jaccard_results,
+    function(x) {
+      if (length(x) == 0) NA_real_ else max(x)
+    }
+  )
+)
+
+# Display the diversity comparison
+knitr::kable(
+  gauss_jaccard_summary,
+  digits = 3,
+  row.names = FALSE,
+  caption = "Pairwise Jaccard diversity of Rashomon models"
+)
+```
+
+### Recovery of Underlying Signal Blocks
+
+Because the response was generated from three latent signals,
+model recovery was evaluated at the block level rather than
+by exact predictor identity. A signal block was considered
+recovered when a model contained at least one predictor from
+that block. The inclusion of independent noise predictors
+was also examined.
+
+```{r gaussian-signal-recovery}
+# Define the three signal blocks
+gauss_signal_blocks <- list(
+  Block1 = 1:4,
+  Block2 = 5:8,
+  Block3 = 9:12
+)
+
+# Define noise predictor indices
+gauss_noise_indices <- 13:15
+
+# Function to evaluate signal recovery for a model
+gauss_block_recovery <- function(model_key) {
+
+  # Convert model key into predictor indices
+  indices <- as.integer(
+    strsplit(as.character(model_key), "-")[[1]]
+  )
+
+  # Determine which signal blocks are represented
+  recovered <- sapply(
+    gauss_signal_blocks,
+    function(block) any(indices %in% block)
+  )
+
+  # Return block recovery and noise information
+  data.frame(
+    Block1 = recovered[1],
+    Block2 = recovered[2],
+    Block3 = recovered[3],
+    Blocks_Recovered = sum(recovered),
+    All_Blocks = all(recovered),
+    Noise_Count = sum(indices %in% gauss_noise_indices),
+    row.names = NULL
+  )
+}
+
+# Evaluate every model in each Rashomon set
+gauss_recovery_results <- lapply(
+  gauss_rashomon,
+  function(tab) {
+
+    recovery <- do.call(
+      rbind,
+      lapply(tab$model_key, gauss_block_recovery)
+    )
+
+    cbind(tab, recovery)
+  }
+)
+
+# Summarize signal recovery across settings
+gauss_recovery_summary <- data.frame(
+  Setting = names(gauss_recovery_results),
+
+  Rashomon_Size = sapply(
+    gauss_recovery_results, nrow
+  ),
+
+  Block1_pct = sapply(
+    gauss_recovery_results,
+    function(tab) 100 * mean(tab$Block1)
+  ),
+
+  Block2_pct = sapply(
+    gauss_recovery_results,
+    function(tab) 100 * mean(tab$Block2)
+  ),
+
+  Block3_pct = sapply(
+    gauss_recovery_results,
+    function(tab) 100 * mean(tab$Block3)
+  ),
+
+  All_Blocks_pct = sapply(
+    gauss_recovery_results,
+    function(tab) 100 * mean(tab$All_Blocks)
+  ),
+
+  Mean_Blocks = sapply(
+    gauss_recovery_results,
+    function(tab) mean(tab$Blocks_Recovered)
+  ),
+
+  Mean_Noise = sapply(
+    gauss_recovery_results,
+    function(tab) mean(tab$Noise_Count)
+  ),
+
+  Noise_Free_pct = sapply(
+    gauss_recovery_results,
+    function(tab) 100 * mean(tab$Noise_Count == 0)
+  )
+)
+
+# Display signal recovery results
+knitr::kable(
+  gauss_recovery_summary,
+  digits = 2,
+  row.names = FALSE,
+  caption = "Signal block recovery among Rashomon models"
+)
+```
+
+### Comparison of Signal Block Recovery
+
+```{r gaussian-recovery-plot, fig.width=9, fig.height=6}
+# Create a matrix of block recovery percentages
+gauss_recovery_matrix <- rbind(
+  "Block 1" = gauss_recovery_summary$Block1_pct,
+  "Block 2" = gauss_recovery_summary$Block2_pct,
+  "Block 3" = gauss_recovery_summary$Block3_pct,
+  "All blocks" = gauss_recovery_summary$All_Blocks_pct
+)
+
+# Assign parameter setting names
+colnames(gauss_recovery_matrix) <-
+  gauss_recovery_summary$Setting
+
+# Plot signal block recovery
+barplot(
+  gauss_recovery_matrix,
+  beside = TRUE,
+  col = c("steelblue", "darkgreen",
+          "orange", "grey40"),
+  ylim = c(0, 125),
+  xlab = "SPIDER parameter setting",
+  ylab = "Recovery percentage",
+  main = "Signal Block Recovery in Rashomon Models"
+)
+
+legend(
+  "top",
+  legend = rownames(gauss_recovery_matrix),
+  fill = c("steelblue", "darkgreen",
+           "orange", "grey40"),
+  horiz = TRUE,
+  cex = 0.8,
+  bty = "n"
+)
+```
+
+### Rashomon Comparison Using a Common AIC Reference
+
+```{r gaussian-common-reference}
+# Find the lowest AIC across all three searches
+gauss_global_best <- min(gauss_valid_models$criterion)
+
+# Calculate delta AIC using a common reference
+gauss_valid_models$Global_Delta_AIC <-
+  gauss_valid_models$criterion - gauss_global_best
+
+# Identify competitive models across all searches
+gauss_global_rashomon <- gauss_valid_models[
+  gauss_valid_models$Global_Delta_AIC <= gauss_delta, ]
+
+# Count globally competitive models by setting
+gauss_global_counts <- table(
+  factor(
+    gauss_global_rashomon$Setting,
+    levels = names(gauss_results)
+  )
+)
+
+knitr::kable(
+  gauss_global_counts,
+  caption = "Competitive models using a common observed AIC reference"
+)
+```
+
+Using a common reference based on the lowest observed AIC across
+all three searches, only the Moderate setting identified a model
+within the two-unit AIC tolerance. This further demonstrates the
+importance of considering absolute model performance alongside
+setting-specific Rashomon diversity.
+
+### Interpretation of Simulation Results
+
+**Computational performance and model exploration**
+
+Increasing the screening quantile (`q`) and candidate cap (`m`) increased the number of screened predictors, evaluated models, and retained models. The Restrictive setting evaluated 49 models in 0.16 seconds, whereas the Moderate and Exploratory settings evaluated 135 and 406 models in 0.28 and 0.96 seconds, respectively. All three settings reached the maximum model dimension of five. These results demonstrate the trade-off between computational efficiency and the extent of model exploration.
+
+**Model performance**
+
+Interestingly, the Moderate setting achieved the lowest AIC (859.36), followed by the Exploratory (864.45) and Restrictive (1137.73) settings. Although the Exploratory setting evaluated considerably more models, it did not identify the model with the lowest AIC. This suggests that broader exploration does not necessarily guarantee better model performance. Random candidate sampling and differences in screening and retention can lead to different search paths and evaluated model subsets.
+
+**Rashomon set and model diversity**
+
+Using a setting-specific AIC tolerance of two units, the Restrictive, Moderate, and Exploratory settings identified two, one, and three competitive models, respectively. The Exploratory setting exhibited greater predictor diversity, with a mean pairwise Jaccard distance of 0.631 compared with 0.200 for the Restrictive setting. Pairwise diversity could not be calculated for the Moderate setting because it identified only one Rashomon model.
+
+These results illustrate how broader exploration can identify alternative predictor combinations with similar model performance within a search. However, because the Rashomon sets were defined relative to the minimum AIC within each setting, their sizes and diversity should be interpreted alongside their absolute AIC values.
+
+**Signal block recovery**
+
+The Restrictive setting recovered only two of the three underlying signal blocks in its Rashomon models, consistently missing Block 2. This likely contributed to its substantially higher AIC. In contrast, all Rashomon models identified under the Moderate and Exploratory settings recovered all three signal blocks. None of the Rashomon models across the three settings included independent noise predictors.
+
+The successful recovery of signal blocks despite differences in predictor combinations demonstrates the importance of evaluating model recovery at the block level when predictors are strongly correlated. Selecting the exact same predictors is not necessarily required to represent the underlying signal structure.
+
+### Limitations
+
+This simulation was conducted using a single generated dataset and a fixed random seed. Therefore, the relative performance of the three settings may differ under other simulated datasets or random seeds. Additionally, both `q` and `m` were varied simultaneously, preventing their individual effects from being isolated. Computation times were obtained from single runs and should be interpreted as approximate measurements rather than formal benchmarks.
+
+Furthermore, SPIDER evaluates only a subset of the possible model space. Consequently, the lowest observed AIC cannot be assumed to represent the global optimum, and the identified Rashomon sets may not contain all competitive models. Model performance was evaluated using AIC rather than independent test-set prediction.
+
+### Conclusion
+
+The Gaussian simulation demonstrated SPIDER's ability to identify competitive models in the presence of strongly correlated predictors. Restrictive parameter settings reduced computational effort but missed an important underlying signal block. The Moderate setting provided the best observed balance between computational cost, AIC performance, and signal block recovery, whereas the Exploratory setting identified a more diverse collection of competitive models.
+
+Overall, these findings highlight the importance of selecting appropriate screening and candidate-cap parameters based on the objectives of the analysis, whether computational efficiency, model performance, or exploration of alternative predictor combinations is prioritized.
+
+
+
