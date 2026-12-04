@@ -1989,7 +1989,7 @@ setting-specific Rashomon diversity.
 
 **Computational performance and model exploration**
 
-Increasing the screening quantile (`q`) and candidate cap (`m`) increased the number of screened predictors, evaluated models, and retained models. The Restrictive setting evaluated 49 models in 0.16 seconds, whereas the Moderate and Exploratory settings evaluated 135 and 406 models in 0.28 and 0.96 seconds, respectively. All three settings reached the maximum model dimension of five. These results demonstrate the trade-off between computational efficiency and the extent of model exploration.
+Increasing the screening quantile (`q`) and candidate cap (`m`) increased the number of screened predictors, evaluated models, and retained models. The Restrictive setting evaluated `r gauss_comparison$Evaluated[1]` models in `r gauss_comparison$Runtime_sec[1]` seconds, whereas the Moderate and Exploratory settings evaluated `r gauss_comparison$Evaluated[2]` and `r gauss_comparison$Evaluated[3]` models in `r gauss_comparison$Runtime_sec[2]` and `r gauss_comparison$Runtime_sec[3]` seconds, respectively. All three settings reached the maximum model dimension of five. These results demonstrate the trade-off between computational efficiency and the extent of model exploration.
 
 **Model performance**
 
@@ -2018,6 +2018,60 @@ Furthermore, SPIDER evaluates only a subset of the possible model space. Consequ
 The Gaussian simulation demonstrated SPIDER's ability to identify competitive models in the presence of strongly correlated predictors. Restrictive parameter settings reduced computational effort but missed an important underlying signal block. The Moderate setting provided the best observed balance between computational cost, AIC performance, and signal block recovery, whereas the Exploratory setting identified a more diverse collection of competitive models.
 
 Overall, these findings highlight the importance of selecting appropriate screening and candidate-cap parameters based on the objectives of the analysis, whether computational efficiency, model performance, or exploration of alternative predictor combinations is prioritized.
+## **Bug Report**
 
+**Failing example.** In an earlier version, the evaluation helper fitted each
+candidate with `lm()` and then checked `model$converged`. On the small test
+data (`result` above) every model received the criterion `Inf`:
+
+```{r bug-failing}
+# Simplified copy of the buggy helper (not used anywhere else)
+evaluate_buggy <- function(y, X, indices) {
+  tryCatch({
+    model <- lm(y ~ X[, indices, drop = FALSE])
+    if (!model$converged || !is.finite(AIC(model))) {
+      stop("Invalid model or criterion value")
+    }
+    AIC(model)
+  }, error = function(e) {
+    message("caught: ", conditionMessage(e))
+    Inf
+  })
+}
+
+sapply(1:5, function(j) evaluate_buggy(y_test, X_test, j))
+```
+
+**Incorrect behaviour.** All five singleton criteria were `Inf`, so no
+predictor passed screening, the search stopped at once with
+`stop_reason = "no valid models"`, and `extract_models(result)` returned five
+rows, all `Inf`, all `selected = FALSE`. No error reached the user, because
+`tryCatch()` turned every error into `Inf`.
+
+**Underlying cause.** An `lm` object has no `converged` component, so
+`model$converged` is `NULL` and `!NULL` throws *"invalid argument type"*.
+This error happened for every model and was silently converted to `Inf`: the
+safety net for genuinely failed fits was hiding a programming error.
+
+**Test that exposes it.** Checking only that `spider()` returns without an
+error passes on the buggy version. The test below fails on it, because it
+compares a stored criterion with an independent fit:
+
+```{r bug-test}
+stopifnot(
+  any(is.finite(result$criteria[[1]])),
+  isTRUE(all.equal(result$criteria[[1]][1], AIC(glm(y_test ~ X_test[, 1]))))
+)
+cat("Bug regression test passed\n")
+```
+
+**Corrected behaviour.** `spider()` now fits with `glm()`, which has a
+`converged` field, and checks it with `isTRUE(model$converged)`. `isTRUE()`
+returns `FALSE` instead of an error when the field is missing.
+
+```{r bug-fixed}
+result$criteria[[1]]
+result$meta$stop_reason
+```
 
 
