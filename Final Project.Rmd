@@ -27,7 +27,6 @@ SPIDER is a model selection algorithm that finds a collection of good statistica
 ### 1. Validate Inputs
 Check that all inputs are correct.
 
-
 ```{r spider}
 spider <- function(
   y, #vector
@@ -180,16 +179,24 @@ if (!is.character(family) ||
     stop("quantile_type must be an integer between 1 and 9.")
   }
   # Stage 2: Initialize storage objects-----------
-set.seed(seed)
+  # use `seed` inside the function, but give the user back their own
+  # random-number state when the function exits
+  if (exists(".Random.seed", envir = globalenv())) {
+    old_seed <- get(".Random.seed", envir = globalenv())
+    on.exit(assign(".Random.seed", old_seed, envir = globalenv()), add = TRUE)
+  } else {
+    on.exit(rm(".Random.seed", envir = globalenv()), add = TRUE)
+  }
+  set.seed(seed)
   p <- ncol(X)
 
   group <- vector("list", p_max)
   criteria <- vector("list", p_max)
   selected_group <- vector("list", p_max)
-
   thresholds <- rep(NA_real_, p_max)
-
   model_warnings <- character(0)
+  stop_reason <- "reached p_max"
+  last_dim <- 1
    
    # Helper function to evaluate candidate models
 
@@ -207,9 +214,16 @@ set.seed(seed)
           }
         )
 
-      score <- eval_func(model)
+      score <- withCallingHandlers(
+        eval_func(model),
+        warning = function(w) {
+          model_warnings <<- c(model_warnings, conditionMessage(w))
+          invokeRestart("muffleWarning")
+        }
+      )
 
-      if (!model$converged ||
+      if (!isTRUE(model$converged) ||
+          anyNA(coef(model)) ||          # rank-deficient fit counts as failed
           !is.numeric(score) ||
           length(score) != 1 ||
           !is.finite(score)) {
@@ -259,13 +273,18 @@ set.seed(seed)
   } else {
 
     selected_group[[1]] <- integer(0)
+    last_dim <- 0
+    stop_reason <- "no valid models"
 
   }
 
   id_screening <- group[[1]][selected_group[[1]], 1]
-  # Stage 4: Grow candidate models-------
+  
 
-if (p_max >= 2) {
+  # Stage 4: Grow candidate models-------
+  
+
+if (p_max >= 2 && length(id_screening) > 0) {
 
   for (d in 2:p_max) {
 
@@ -277,6 +296,7 @@ if (p_max >= 2) {
 
     # Stop if no parent models exist
     if (nrow(parents) == 0) {
+      stop_reason <- "no parents"
       break
     }
 
@@ -301,19 +321,22 @@ if (p_max >= 2) {
         new_model <- sort(c(parent, j))
 
         candidates <- rbind(candidates, new_model)
-
-      }
+        
+       }
     }
 
     # Remove duplicate models
     candidates <- unique(candidates)
+    rownames(candidates) <- NULL
 
     # Stop if no candidates exist
     if (nrow(candidates) == 0) {
+      stop_reason <- "no candidates"
       break
     }
     
-  # Stage 5 (requirement 7 from assignment)----
+  # Stage 5: requirement 7 from assignment--------
+    
   # sample at most m distinct candidates when the available set is larger than m
   
   if (!is.null(m) && nrow(candidates) > m) {
@@ -321,15 +344,16 @@ if (p_max >= 2) {
     candidates <- candidates[sample(nrow(candidates), m), , drop = FALSE]
     }
 
-       # Store candidate models
+  # Store candidate models
     group[[d]] <- candidates
 
-    # Stage 6: Evaluate candidate models
+  # Stage 6: Evaluate candidate models-------
     criteria[[d]] <- apply(candidates, 1, evaluate_model)
 
-    # Stage 7: Retain good models
+  # Stage 7: Retain good models-------
     valid <- is.finite(criteria[[d]])
     if (!any(valid)) {
+      stop_reason <- "no valid candidates"
       break
     }
 
@@ -341,49 +365,55 @@ if (p_max >= 2) {
 
     selected_group[[d]] <- which(
       valid & criteria[[d]] <= thresholds[d]
-    )
+      )
+    last_dim <- d
   }
 }
 
 
-  
-     # Temporary return object for testing
+     # Return object
 
-  return(list(
+  out <- list(
     group = group,
-    seed=seed,
-    criteria = criteria[1],
-    selected_group = selected_group[1],
+    criteria = criteria,
+    selected_group = selected_group,
     id_screening = id_screening,
-    thresholds = thresholds[1],
-    warnings = model_warnings
-  ))
-  
-  # befor the submiting the file write all # as a summary of the code 
-  
-         # Validate family
+    thresholds = thresholds,
+    # required "meta" component: settings, depth, stop reason, warnings,
+    # reproducibility information
+    meta = list(
+      q = q,
+      m = m,
+      p_max = p_max,
+      family = family,
+      quantile_type = quantile_type,
+      seed = seed,
+      eval_func = paste(deparse(substitute(eval_func)), collapse = ""),
+      rng_kind = RNGkind(),
+      n_obs = length(y),
+      n_predictors = p,
+      last_dim = last_dim,
+      stop_reason = stop_reason,
+      warnings = model_warnings,
+      retention_rule = "criterion <= empirical q-quantile within dimension (ties retained)",
+      failure_policy = "failed, non-converged, rank-deficient or non-finite fits get Inf and are never retained",
+      R_version = R.version.string
+    ),
+    # convenience copies used by summary.spider()
+    seed = seed,
+    warnings = model_warnings,
+    stop_reason = stop_reason,
+    last_dim = last_dim,
+    q = q,
+    m = m,
+    p_max = p_max,
+    family = family,
+    quantile_type = quantile_type,
+    predictor_names = colnames(X)
+  )
 
-#family <- tryCatch({
-
-  
-#if (is.character(family)) {
- #   family <- get(family, mode = "function")
-  #}
-
-  #if (is.function(family)) {
-   # family <- family()
-  #}
-
-  #if (!inherits(family, "family")) {
-   # stop("Invalid family object.")
-  #}
-
-#  family
-#}, error = function(e) {
- # stop("family must be a valid GLM family.")
-#})
-  
-  
+  class(out) <- "spider"
+  return(out)
 }
 
 ```
