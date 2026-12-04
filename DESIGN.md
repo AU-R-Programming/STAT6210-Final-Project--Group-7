@@ -18,9 +18,23 @@ The output of the algorithm is a list.
 
 
 ## Invariants
-are things that always have to be true no matter what data you give it
+1.  The number of columns in the matrix of candidate models must equal the set number of dimensions.
+2.  The number of values in the criteria vector must equal the number of models.
+3.  The scores of each new predictor row only increase.
+4.  There are no duplicate models.
+5.  The row indices for the retained models are all valid.
+6.  The model scores of the retained models are all at or above the threshold.
+7.  Each retained model has a parent model with one less predictor.
+8.  When the same seed is used more than once, it generates the same subsets of models.
+9.  Changes in seed only changes steps dependent on random sampling.
+10. The Spider function does not drop matrix properties when working with a single model/row.
+11. Appropriate error messages are given for invalid function inputs.
+12. Where ties are present, both models are retained.
+13. Failed or nonfinite model fits are recorded without mis-matching scores with models.
 
-stopping behavior
-It stops when it encounters an error
+
+## Stopping Behavior
+The algorithm reports appropriate error messages to alert the user of issues such as invalid inputs.  Stop messages are also saved to the algorithms output to alert the user of the reason for the model stopping, such as no candidates or no parents.  The output of the algorithm includes the appropriate stop reason.
+
 
 
