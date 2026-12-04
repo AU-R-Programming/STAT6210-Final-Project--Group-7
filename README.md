@@ -4,17 +4,102 @@ SPIDER is a heuristic for finding good regression models without fitting every p
 
 **Course:** STAT 6210
 **Team:** Final Project Group 7
+**Repository:** https://github.com/<username>/<repository>
 
 ## Requirements
 
-- R, using base packages only (`stats`, `graphics`, `grDevices`). No additional packages are needed.
+- **R** (any recent version).
+- **To use SPIDER:** base R only (`stats`, `graphics`, `grDevices`). No additional packages are needed.
+- **To knit the test and bug-report document (`.Rmd`):** the `rmarkdown` and `knitr` packages. RStudio installs these automatically the first time you knit. Otherwise, run `install.packages(c("rmarkdown", "knitr"))` once.
+- **To get the code from GitHub:** one of GitHub Desktop, Git, or just a web browser (see below).
 
-## Quick start
+## Installation
+
+SPIDER is **not an installable R package**. It is a set of R functions that you load from a script with `source()`. This means `install.packages("spider")`, `library(spider)`, and `remotes::install_github()` do not apply. Instead, get the code from GitHub using any one of the options below, and then load it.
+
+### Step 1: Get the code from GitHub
+
+**Option A: GitHub Desktop (recommended)**
+
+1. Open GitHub Desktop and choose **File > Clone repository**.
+2. On the **URL** tab, enter `AU-R-Programming/STAT6210-Final-Project--Group-7`, or on the **GitHub.com** tab, select the repository from the list.
+3. Choose a local folder, then click **Clone**.
+
+**Option B: RStudio (needs Git installed)**
+
+1. Choose **File > New Project > Version Control > Git**.
+2. Paste the repository URL: `https://github.com/AU-R-Programming/STAT6210-Final-Project--Group-7.git`.
+3. Choose a folder for the project, then click **Create Project**. RStudio opens the project with the folder already set as the working directory.
+
+**Option C: Command line**
+
+```bash
+git clone https://github.com/AU-R-Programming/STAT6210-Final-Project--Group-7.git
+```
+
+**Option D: Download a ZIP (no Git needed)**
+
+On the repository's GitHub page, choose **Code > Download ZIP**, then unzip the file.
+
+**Option E: Load the code directly from GitHub, with no download**
+
+This works only if the repository is **public**. Use the "raw" address of the script. Spaces in a file name must be written as `%20`:
+
+```r
+source("https://raw.githubusercontent.com/<username>/<repository>/main/Final%20Project.R")
+```
+
+Replace `main` with your branch name if it is different (some repositories use `master`). If you use this option, skip Step 2, because there is no local folder to point R at.
+
+### Step 2: Point R at the project folder
+
+R has to be working in the folder that contains `Final Project.R`.
+
+- In RStudio, choose **Session > Set Working Directory > Choose Directory**, or open the folder as an RStudio project (Option B does this for you).
+- In code: `setwd("path/to/repository")`.
+
+### Step 3: Load SPIDER
 
 ```r
 source("Final Project.R")
+```
 
-# Simulated data: the true model uses V1, V3, and V6 only
+This defines `spider()`, `summary.spider()`, `print.summary.spider()`, `plot.spider()`, and `extract_models()`.
+
+### Step 4: Check that it loaded
+
+```r
+exists("spider")   # should print TRUE
+```
+
+You need to run `source("Final Project.R")` again at the start of each new R session.
+
+### Updating to the latest version
+
+- **GitHub Desktop:** choose **Repository > Pull** (or click **Fetch origin**, then **Pull origin**).
+- **Command line:** run `git pull` inside the repository folder.
+- **ZIP download:** download the ZIP again.
+
+Then run `source("Final Project.R")` again to load the new code.
+
+### Troubleshooting
+
+| Message | Likely cause and fix |
+|---|---|
+| `cannot open file 'Final Project.R'` | R is working in the wrong folder. Run `getwd()` to see where R is, and `list.files()` to see whether `Final Project.R` is there. Fix it with Step 2, or give `source()` the full path. |
+| `could not find function "spider"` | `source()` has not run in this session, or it stopped with an error. Run Step 3 again and read the console for red text. |
+| `HTTP status was '404 Not Found'` (Option E) | The user, repository, branch, or file name in the address is wrong, or the repository is private. Check each part, and use `%20` for spaces. |
+| `git` is not recognized | Git is not installed. Use GitHub Desktop (Option A) or download the ZIP (Option D). |
+
+## End-to-end example
+
+This example runs the whole workflow on simulated data: load the code, create data, run the search, read the results, and make the plots. Copy it into a new script and run it from top to bottom. The true model uses only `V1`, `V3`, and `V6`, so you know what a good search should find.
+
+```r
+# 1. Load SPIDER (run from the project folder; see Installation)
+source("Final Project.R")
+
+# 2. Simulate data: 200 observations, 8 predictors
 set.seed(42)
 n <- 200
 p <- 8
@@ -22,11 +107,38 @@ X <- matrix(rnorm(n * p), nrow = n)
 colnames(X) <- paste0("V", 1:p)
 y <- 4 * X[, 1] + 2 * X[, 3] - 3 * X[, 6] + rnorm(n)
 
+# 3. Run the search: models of up to 4 predictors, keep the best half of
+#    the models at each size, evaluate at most 5 candidates per size
 fit <- spider(y = y, X = X, p_max = 4, q = 0.5, m = 5, seed = 2026)
 
-summary(fit)          # settings, screening result, per-dimension table, best model
-plot(fit)             # criterion values by dimension; evaluated vs. retained counts
-extract_models(fit)   # tidy table of every evaluated model
+# 4. Read the results
+class(fit)                          # "spider"
+fit$stop_reason                     # why the search ended
+fit$last_dim                        # last size that was fully screened
+colnames(X)[fit$id_screening]       # predictors that passed screening
+
+summary(fit)                        # settings, per-dimension table, best model
+
+# 5. Plot
+plot(fit)                           # press Enter in the console to see the second plot
+# plot(fit, ask = FALSE)            # or draw both plots without pausing
+
+# 6. Get a tidy table of every evaluated model
+models <- extract_models(fit)
+head(models)
+
+# Retained models only, best score first
+kept <- models[models$selected, ]
+kept[order(kept$criterion), ]
+```
+
+With these settings the three true predictors (`V1`, `V3`, `V6`) pass screening, and the best model in `summary(fit)` should be built from them. The exact table depends on `seed`, since `m` samples candidates at random. Using the same `seed` always gives the same output.
+
+To run the search with no cap, so nothing is sampled, use `m = NULL`:
+
+```r
+fit_full <- spider(y = y, X = X, p_max = 4, q = 0.5, m = NULL)
+summary(fit_full)
 ```
 
 ## Arguments
