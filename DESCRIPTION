@@ -1,0 +1,25 @@
+Package: spider
+Type: Package
+Title: SPIDER Model Selection Algorithm
+Version: 0.1.0
+Author: STAT6210_Group7_Fall26
+Description: Implements the SPIDER algorithm for exploring
+    statistical models using predictor screening, candidate
+    generation, criterion-based evaluation, and model retention.
+    Includes S3 methods and a Rashomon-SPIDER variant.
+License: All rights reserved
+Encoding: UTF-8
+Imports:
+    stats,
+    graphics,
+    grDevices,
+    utils
+Suggests:
+    testthat,
+    knitr,
+    rmarkdown,
+    ISLR2
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+URL: https://github.com/AU-R-Programming/STAT6210-Final-Project--Group-7
+Config/roxygen2/version: 8.1.1
