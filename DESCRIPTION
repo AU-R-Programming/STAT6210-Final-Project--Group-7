@@ -3,11 +3,13 @@ Type: Package
 Title: SPIDER Model Selection Algorithm
 Version: 0.1.0
 Author: STAT6210_Group7_Fall26
+Maintainer: STAT6210_Group7_Fall26 <pradippaudel1617@gmail.com>
+Contact: roa0008@auburn.edu, cww0035@auburn.edu
 Description: Implements the SPIDER algorithm for exploring
     statistical models using predictor screening, candidate
     generation, criterion-based evaluation, and model retention.
     Includes S3 methods and a Rashomon-SPIDER variant.
-License: All rights reserved
+License: MIT + file LICENSE
 Encoding: UTF-8
 Imports:
     stats,

@@ -2620,9 +2620,17 @@ SPIDER sampling `2026`; College train/test split `6210`; tie test `4`.
 `spider()` sets its seed internally and restores the user's random-number
 state.
 
+The spider package (version 0.1.0) was successfully installed and checked
+using `devtools::check(args = "--no-manual")` under R version 4.6.1
+on Windows 11. The comprehensive package check returned **0 errors,
+0 warnings, and 0 notes**. All automated tests, function examples,
+documentation checks, and vignette rebuilding checks passed.
+The package is distributed under the MIT License.
+
 ```{r session}
 sessionInfo()
 ```
+
 
 ## **Division of Labour**
 

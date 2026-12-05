@@ -6,3 +6,6 @@
 ^\.Rproj\.user$
 ^\.RData$
 ^\.Rhistory$
+^doc$
+^Meta$
+^LICENSE\.md$
