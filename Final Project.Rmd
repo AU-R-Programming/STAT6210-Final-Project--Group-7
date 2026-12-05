@@ -2624,5 +2624,10 @@ state.
 sessionInfo()
 ```
 
+## **Division of Labour**
+
+Each group member made substantial and meaningful commits to the repository.  Contributions for each group member can be viewed in the group's github history.
+
+
 
 
