@@ -2636,6 +2636,9 @@ sessionInfo()
 
 Each group member made substantial and meaningful commits to the repository.  Contributions for each group member can be viewed in the group's github history.
 
+**GitHub Repository:** [STAT6210 Final Project – Group7] https://github.com/AU-R-Programming/STAT6210-Final-Project--Group-7
+
+
 
 
 
